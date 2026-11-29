@@ -1799,6 +1799,14 @@ html.intro-pending .intro-splash,
 
 /* Behind the diamond: embers and the far side of the dragon's coil. */
 .intro-canvas.intro-canvas--back { z-index: 0; }
+/* The 3D jade diamond (script.js) takes over from the flat CSS outline. The CSS square stays in the
+   layout, invisible and at full size, as the measuring stick for where the diamond sits. */
+.intro-canvas.intro-canvas--ring { z-index: 1; }
+.intro-splash.has-ring3d .intro-reticle,
+.intro-splash.has-ring3d .intro-reticle::before { border-color: transparent; box-shadow: none; }
+.intro-splash.has-ring3d .intro-reticle--whole { transform: rotate(45deg) scale(1); transition: none; }
+.intro-splash.has-ring3d .intro-reticle--shard-a,
+.intro-splash.has-ring3d .intro-reticle--shard-b { display: none; }
 /* Above KPR inside .intro-whole (z=3), strictly behind the front dragon canvas (z=2 of .intro-splash):
    holds KPR's surgical slash scars & cut bevels so the front dragon cleanly occludes them! */
 .intro-canvas.intro-canvas--mid { z-index: 4; }

@@ -1075,19 +1075,974 @@ window.kprIntro = (function () {
     const dragon = { hist: [], angle: rand(0, TAU), speed: 0.75, squeeze: 1, alpha: 0, len: 0, lunge: null };
 
     let ringDirty = true, mctxDirty = false;
+
+    // ---------- Carved-jade 3D diamond ----------
+    // Multi-plane sculpted jade & forged-obsidian emblem projected with the exact same camera as the
+    // WebGL dragon (eye 9.2 units back, 42deg FOV):
+    //   • Thick beveled outer monolithic jade bezel (z: -18 .. +13.5) with recessed glowing energy groove
+    //   • 4 raised sculpted faceted corner clasps (z: up to +17.5) & 4 recessed cardinal bridge struts
+    //   • Z-stepped inner floating cyber-jade ring (z: -14 .. +4.5) over a deep smoked-jade glass chamber (-15)
+    //   • Parallaxed KPR depth backing inside the chamber + gentle pointer-reactive & dragon-wake 3D tilt
+    //   • Z-aware bidirectional dragon lighting (hot front specular, backlit emerald jade translucency &
+    //     rim light-wrap, frosted chamber caustic glow, and mutual cast shadows both ways)
+    //   • Outward-hinging 3D Slash 1 split exposing molten-hot cross-section faces + tumbling jade splinters
+    const ringCanvas = splash.querySelector('[data-intro-canvas-ring]');
+    const rctx = ringCanvas ? ringCanvas.getContext('2d') : null;
+    if (rctx) splash.classList.add('has-ring3d');
+    const RING = {
+      geo: null, vis: 0, grow: 0.78, rx: 0, ry: 0, vrx: 0, vry: 0,
+      ptrX: 0, ptrY: 0, emis: 0.6, shatter: null, gone: false, ls: null,
+      dirtyRect: null, splinters: [], frameN: 0,
+    };
+    const SQ2 = Math.SQRT2;
+    // Closed cross-section profiles as [inset from outer edge, z height] in units of (box side / 410px).
+    // Desktop gets the full sculptural groove + canyon profile; mobile uses a sleeker high-FPS bevel profile.
+    const OUTER_P_DESK = [
+      [0, -17], [0, 3], [5.2, 13.5], [9.6, 13.5], [10.8, 8.2], [12.8, 8.2], [14.0, 13.5],
+      [18.2, 13.5], [22.2, 3], [22.2, -12],
+    ];
+    const OUTER_P_MOB = [
+      [0, -14], [5.5, 13.5], [17.8, 13.5], [22.0, -10],
+    ];
+    const GROOVE_J_DESK = 4;
+    const INNER_B = 47;
+    const INNER_P_DESK = [[0, -13], [0, -1], [2.8, 4.8], [6.4, 4.8], [9.2, -1], [9.2, -13]];
+    const INNER_P_MOB = [[0, -11], [2.4, 4.8], [6.8, 4.8], [9.2, -11]];
+    const FLOOR_Z = -15, PANE_IN = INNER_B + 9.2;
+    const KEY = (() => { const l = Math.hypot(-0.34, -0.54, 0.77); return [-0.34 / l, -0.54 / l, 0.77 / l]; })();
+    const ALB_JADE = [20, 74, 38];
+    const ALB_CLASP = [14, 34, 24];
+    const ALB_STRUT = [16, 48, 28];
+    const LIGHT_HOT = [220, 255, 135], LIGHT_BODY = [132, 255, 102];
+    const SHADOW_K = [0.16, 0.24];
+    const CORNERS = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+    const ringLightArr = [];
+    const ringDraw = [];
+    const ringTmp = [0, 0, 0];
+    let ringFaces = null, ringFacesKey = '';
+    const camD = () => H / (2 * Math.tan((21 * Math.PI) / 180));
+    const toneC = (v) => (255 * (1 - Math.exp(-Math.max(0, v) / 175))) | 0;
+
+    // Desktop subtle pointer-reactive 3D parallax while hovering on the gate
+    const onRingPointerMove = (e) => {
+      if (isTouchMobile || RING.gone || RING.shatter) return;
+      RING.ptrX = Math.max(-1, Math.min(1, (e.clientX / Math.max(1, W) - 0.5) * 2));
+      RING.ptrY = Math.max(-1, Math.min(1, (e.clientY / Math.max(1, H) - 0.5) * 2));
+    };
+    const onRingPointerLeave = () => { RING.ptrX = 0; RING.ptrY = 0; };
+
+    const m3mul = (A, B) => {
+      const o = new Array(9);
+      for (let r = 0; r < 3; r++) {
+        for (let c = 0; c < 3; c++) o[r * 3 + c] = A[r * 3] * B[c] + A[r * 3 + 1] * B[3 + c] + A[r * 3 + 2] * B[6 + c];
+      }
+      return o;
+    };
+    const m3axis = (x, y, z, a) => {
+      const c = Math.cos(a), s = Math.sin(a), t = 1 - c;
+      return [t * x * x + c, t * x * y - s * z, t * x * z + s * y,
+        t * x * y + s * z, t * y * y + c, t * y * z - s * x,
+        t * x * z - s * y, t * y * z + s * x, t * z * z + c];
+    };
+
+    // Guarantees outward-facing normal winding for any quad using an expected outward hint vector.
+    function pushOrientedQuad(faces, v0, v1, v2, v3, hint, meta) {
+      const ax = v1[0] - v0[0], ay = v1[1] - v0[1], az = v1[2] - v0[2];
+      const bx = v3[0] - v0[0], by = v3[1] - v0[1], bz = v3[2] - v0[2];
+      const nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+      const dot = nx * hint[0] + ny * hint[1] + nz * hint[2];
+      const v = dot >= 0 ? [v0, v1, v2, v3] : [v0, v3, v2, v1];
+      faces.push({ v, ...meta });
+    }
+
+    function buildRingFaces(R, s, isMob) {
+      const key = `${R.toFixed(1)}_${isMob ? 'm' : 'd'}`;
+      if (ringFaces && key === ringFacesKey) return ringFaces;
+      const L = (d, k, z) => {
+        const rd = Math.max(1, R - d * s * SQ2);
+        const c = CORNERS[k & 3];
+        return [c[0] * rd, c[1] * rd, z * s];
+      };
+      const faces = [];
+      const outerP = isMob ? OUTER_P_MOB : OUTER_P_DESK;
+      const innerP = isMob ? INNER_P_MOB : INNER_P_DESK;
+      const grooveJ = isMob ? -1 : GROOVE_J_DESK;
+
+      // 1) Closed beveled outer & inner rings (including underside backplate so 3D splits look solid!)
+      const addProfile = (P, base, groove, isOuter) => {
+        const len = P.length;
+        for (let j = 0; j < len; j++) {
+          const a = P[j], b = P[(j + 1) % len];
+          const isBack = j === len - 1;
+          const isGroove = j === groove;
+          // Long diagonal faces that sweep across the full edge get smooth multi-stop gradients;
+          // thin walls/groove walls/backplates use fast midpoint shading to minimize gradient churn.
+          const span = Math.abs(b[0] - a[0]) + Math.abs(b[1] - a[1]);
+          const grad = !isBack && !isGroove && (isOuter ? span >= 3.2 : (!isMob && span >= 3.0));
+          for (let k = 0; k < 4; k++) {
+            faces.push({
+              v: [L(base + a[0], k, a[1]), L(base + a[0], k + 1, a[1]), L(base + b[0], k + 1, b[1]), L(base + b[0], k, b[1])],
+              emis: isGroove ? 1 : 0,
+              mat: 0, // carved jade
+              grad,
+              layer: isOuter ? 2 : 1,
+            });
+          }
+        }
+      };
+      addProfile(outerP, 0, grooveJ, true);
+      addProfile(innerP, INNER_B, -1, false);
+
+      // 2) 4 recessed cardinal bridge struts locking outer & inner Z-stepped frames together
+      for (let k = 0; k < 4; k++) {
+        const cx = CORNERS[k][0], cy = CORNERS[k][1];
+        const tx = -cy, ty = cx;
+        const rOut = R - 21.5 * s * SQ2;
+        const rIn = R - (INNER_B + 1.2) * s * SQ2;
+        const hwTop = 3.2 * s, hwBot = 6.2 * s;
+        const zTop = 2.8 * s, zBot = -8.5 * s;
+        const pt = (r, tOff, z) => [cx * r + tx * tOff, cy * r + ty * tOff, z];
+        // Top bevel flat
+        pushOrientedQuad(faces, pt(rOut, -hwTop, zTop), pt(rOut, hwTop, zTop), pt(rIn, hwTop, zTop), pt(rIn, -hwTop, zTop),
+          [0, 0, 1], { emis: 0, mat: 2, grad: false, layer: 1 });
+        // Left & right angled strut flanks
+        pushOrientedQuad(faces, pt(rOut, -hwBot, zBot), pt(rOut, -hwTop, zTop), pt(rIn, -hwTop, zTop), pt(rIn, -hwBot, zBot),
+          [-tx * 0.85, -ty * 0.85, 0.5], { emis: 0, mat: 2, grad: false, layer: 1 });
+        pushOrientedQuad(faces, pt(rOut, hwTop, zTop), pt(rOut, hwBot, zBot), pt(rIn, hwBot, zBot), pt(rIn, hwTop, zTop),
+          [tx * 0.85, ty * 0.85, 0.5], { emis: 0, mat: 2, grad: false, layer: 1 });
+      }
+
+      // 3) 4 sculpted metallic obsidian-jade faceted corner clasps proud at the N, E, S, W apexes!
+      for (let k = 0; k < 4; k++) {
+        const cx = CORNERS[k][0], cy = CORNERS[k][1];
+        const tx = -cy, ty = cx;
+        // Edge unit vectors running away from corner k along the two meeting diamond sides
+        const eLx = (-cx - tx) * Math.SQRT1_2, eLy = (-cy - ty) * Math.SQRT1_2;
+        const eRx = (-cx + tx) * Math.SQRT1_2, eRy = (-cy + ty) * Math.SQRT1_2;
+
+        const rApexOut = R + 3.2 * s;
+        const rApexRidge = R - 8.2 * s * SQ2;
+        const rApexIn = R - 23.0 * s * SQ2;
+        const wingOut = 34 * s, wingRidge = 29 * s, wingIn = 20 * s;
+        const zCrown = 17.6 * s, zShoulder = 14.6 * s, zSkirtOut = 4.2 * s, zSkirtIn = 5.2 * s;
+
+        const apexRidge = [cx * rApexRidge, cy * rApexRidge, zCrown];
+        const apexOut = [cx * rApexOut, cy * rApexOut, zSkirtOut];
+        const apexIn = [cx * rApexIn, cy * rApexIn, zSkirtIn];
+
+        const addClaspWing = (ex, ey, side) => {
+          const wRidge = [apexRidge[0] + ex * wingRidge, apexRidge[1] + ey * wingRidge, zShoulder];
+          const wOut = [apexOut[0] + ex * wingOut, apexOut[1] + ey * wingOut, zSkirtOut];
+          const wIn = [apexIn[0] + ex * wingIn, apexIn[1] + ey * wingIn, zSkirtIn];
+          const outDirX = cx + side * tx * 0.72, outDirY = cy + side * ty * 0.72;
+          pushOrientedQuad(faces, apexOut, wOut, wRidge, apexRidge, [outDirX, outDirY, 0.9], { emis: 0, mat: 1, grad: false, layer: 3 });
+          pushOrientedQuad(faces, apexRidge, wRidge, wIn, apexIn, [-outDirX * 0.65, -outDirY * 0.65, 1.0], { emis: 0, mat: 1, grad: false, layer: 3 });
+        };
+        addClaspWing(eLx, eLy, -1);
+        addClaspWing(eRx, eRy, 1);
+      }
+
+      ringFaces = faces;
+      ringFacesKey = key;
+      return faces;
+    }
+
+    // The dragon as dynamic lights: hot roaring jaws + glowing serpentine body samples.
+    function ringLights(R, isMob) {
+      const ls = dragon3d && dragon3d.lightState ? dragon3d.lightState() : null;
+      ringLightArr.length = 0;
+      RING.ls = ls;
+      if (!ls) return null;
+      const a = ls.a;
+      ringLightArr.push({
+        x: ls.mouth.x, y: ls.mouth.y, z: ls.mouth.z,
+        i: 2.95 * a * (0.68 + 0.32 * ls.pow), r2: (0.86 * R) ** 2, c: LIGHT_HOT,
+      });
+      const idxs = isMob ? [3, 9] : [2, 5, 9, 13];
+      for (let q = 0; q < idxs.length; q++) {
+        const p = ls.pts[idxs[q]];
+        if (!p) break;
+        ringLightArr.push({
+          x: p.x, y: p.y, z: p.z,
+          i: 1.15 * a * (1 - p.u * 0.72), r2: (0.58 * R) ** 2, c: LIGHT_BODY,
+        });
+      }
+      return ls;
+    }
+
+    // Sculpted jade & forged-clasp shading: cool directional key + Fresnel rim + Z-compressed
+    // dragon bounce light (crisp specular when in front, warm emerald SSS when behind) + emission.
+    function ringShade(px, py, pz, nx, ny, nz, emis, mat, D, out) {
+      let vx = W * 0.5 - px, vy = H * 0.5 - py, vz = D - pz;
+      const vl = Math.hypot(vx, vy, vz) || 1;
+      vx /= vl; vy /= vl; vz /= vl;
+      const alb = mat === 1 ? ALB_CLASP : (mat === 2 ? ALB_STRUT : ALB_JADE);
+      const specPow = mat === 1 ? 56 : 34;
+      const specGain = mat === 1 ? 185 : 125;
+
+      const ndk = nx * KEY[0] + ny * KEY[1] + nz * KEY[2];
+      const lam = (mat === 1 ? 0.24 : 0.30) + Math.max(0, ndk) * 0.86;
+      let r = alb[0] * lam, g = alb[1] * lam, b = alb[2] * lam;
+
+      const hx = KEY[0] + vx, hy = KEY[1] + vy, hz = KEY[2] + vz;
+      const hl = Math.hypot(hx, hy, hz) || 1;
+      const ks = Math.pow(Math.max(0, (nx * hx + ny * hy + nz * hz) / hl), specPow) * specGain;
+      r += ks * 0.78; g += ks; b += ks * 0.86;
+
+      const fr = Math.pow(1 - Math.max(0, nx * vx + ny * vy + nz * vz), 2.8) * (mat === 1 ? 105 : 74);
+      r += fr * 0.22; g += fr; b += fr * 0.62;
+
+      for (let i = 0; i < ringLightArr.length; i++) {
+        const L = ringLightArr[i];
+        let lx = L.x - px, ly = L.y - py, lz = L.z - pz;
+        // Compress Z falloff so both far-behind (z -> -6) and surging-front passes richly light the jade!
+        const lzc = lz * 0.34;
+        const d2 = lx * lx + ly * ly + lzc * lzc;
+        const fall = L.i / (1 + d2 / L.r2);
+        if (fall < 0.015) continue;
+        const dl = Math.sqrt(lx * lx + ly * ly + lz * lz) || 1;
+        lx /= dl; ly /= dl; lz /= dl;
+        const ndl = nx * lx + ny * ly + nz * lz;
+        if (ndl > 0) {
+          const d = ndl * fall * (mat === 1 ? 0.85 : 1.05);
+          r += L.c[0] * d; g += L.c[1] * d; b += L.c[2] * d;
+          const qx = lx + vx, qy = ly + vy, qz = lz + vz;
+          const ql = Math.hypot(qx, qy, qz) || 1;
+          const sp = Math.pow(Math.max(0, (nx * qx + ny * qy + nz * qz) / ql), mat === 1 ? 48 : 32) * fall * (mat === 1 ? 310 : 250);
+          r += sp * 0.94; g += sp; b += sp * 0.84;
+        } else if (mat !== 1) {
+          // Imperial jade subsurface scatter when the glowing dragon sweeps BEHIND the stone!
+          const t = Math.pow(-ndl, 0.65) * fall * 0.95;
+          r += 48 * t; g += 235 * t; b += 118 * t;
+        }
+      }
+      if (emis) { r += 48 * emis; g += 260 * emis; b += 196 * emis; }
+      // Clasps gain subtle cyan-emerald overload rim tension right before Slash 1
+      if (mat === 1 && RING.emis > 0.85) {
+        const ov = (RING.emis - 0.85) * 0.42;
+        r += 40 * ov; g += 190 * ov; b += 155 * ov;
+      }
+      out[0] = r; out[1] = g; out[2] = b;
+      return out;
+    }
+
+    function clipLocal(poly, nx, ny) {
+      const out = [];
+      for (let i = 0; i < poly.length; i++) {
+        const a = poly[i], b = poly[(i + 1) % poly.length];
+        const da = a[0] * nx + a[1] * ny, db = b[0] * nx + b[1] * ny;
+        if (da >= 0) out.push(a);
+        if ((da >= 0) !== (db >= 0)) {
+          const t = da / (da - db);
+          out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]);
+        }
+      }
+      return out;
+    }
+
+    // Draws the seamless recessed smoked-jade chamber glass + parallaxed KPR floating depth shadow
+    // + backlit emerald caustic bloom when the dragon passes behind the diamond (ZERO triangle seams!).
+    function drawRingGlass(c, R, s, tw, proj, T, cut, ls, isMob) {
+      const rOut = Math.max(2, R - 22.0 * s * SQ2);
+      const rPane = Math.max(2, R - PANE_IN * s * SQ2);
+      const zF = FLOOR_Z * s;
+      let outerLoop = CORNERS.map((cr) => [cr[0] * rOut, cr[1] * rOut, zF]);
+      let paneLoop = CORNERS.map((cr) => [cr[0] * rPane, cr[1] * rPane, zF]);
+      if (cut) {
+        outerLoop = clipLocal(outerLoop, cut.nx * cut.h, cut.ny * cut.h);
+        paneLoop = clipLocal(paneLoop, cut.nx * cut.h, cut.ny * cut.h);
+      }
+      if (outerLoop.length < 3) return;
+      const pOut = outerLoop.map((p) => proj(tw(p)));
+      const pPane = paneLoop.length >= 3 ? paneLoop.map((p) => proj(tw(p))) : null;
+
+      // 1) Deep obsidian-jade recessed canyon floor (outer bezel inner wall -> inner sub-ring)
+      c.save();
+      c.beginPath();
+      c.moveTo(pOut[0].x, pOut[0].y);
+      for (let i = 1; i < pOut.length; i++) c.lineTo(pOut[i].x, pOut[i].y);
+      c.closePath();
+      if (pPane) {
+        c.moveTo(pPane[0].x, pPane[0].y);
+        for (let i = pPane.length - 1; i >= 0; i--) c.lineTo(pPane[i].x, pPane[i].y);
+        c.closePath();
+      }
+      c.fillStyle = 'rgba(3, 14, 8, 0.56)';
+      c.fill('evenodd');
+
+      // 2) Inner smoked-jade chamber glass (single clean polygon — zero X-seam, zero stencil clip!)
+      if (pPane) {
+        const tracePane = () => {
+          c.beginPath();
+          c.moveTo(pPane[0].x, pPane[0].y);
+          for (let i = 1; i < pPane.length; i++) c.lineTo(pPane[i].x, pPane[i].y);
+          c.closePath();
+        };
+        tracePane();
+        const ctr = proj(tw([0, 0, zF]));
+        const shX = ctr.x - RING.ry * R * 0.24;
+        const shY = ctr.y + RING.rx * R * 0.24 + 5 * s;
+        if (isMob && !cut) {
+          // Single combined smoked-jade chamber + parallaxed KPR depth shadow gradient on mobile
+          const rg = c.createRadialGradient(shX, shY, rPane * 0.08, ctr.x, ctr.y, rPane * 1.05);
+          rg.addColorStop(0, 'rgba(2, 10, 5, 0.58)');
+          rg.addColorStop(0.55, 'rgba(4, 15, 9, 0.28)');
+          rg.addColorStop(1, 'rgba(2, 9, 5, 0.44)');
+          c.fillStyle = rg;
+          c.fill();
+        } else {
+          const rg = c.createRadialGradient(ctr.x, ctr.y, rPane * 0.08, ctr.x, ctr.y, rPane * 1.05);
+          rg.addColorStop(0, 'rgba(6, 22, 13, 0.34)');
+          rg.addColorStop(0.7, 'rgba(4, 15, 9, 0.24)');
+          rg.addColorStop(1, 'rgba(2, 9, 5, 0.42)');
+          c.fillStyle = rg;
+          c.fill();
+        }
+
+        if (!cut) {
+          if (!isMob) {
+            // Subtle parallaxed ambient drop-shadow cast by KPR onto the recessed chamber (no clip()!)
+            const kprShadow = c.createRadialGradient(shX, shY, R * 0.06, shX, shY, R * 0.56);
+            kprShadow.addColorStop(0, 'rgba(1, 5, 2, 0.52)');
+            kprShadow.addColorStop(0.55, 'rgba(2, 10, 5, 0.18)');
+            kprShadow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            c.fillStyle = kprShadow;
+            c.fill();
+
+            // Frosted emerald caustic glow diffusing through the smoked glass when the dragon passes BEHIND it!
+            if (ls) {
+              c.globalCompositeOperation = 'lighter';
+              for (let i = 0; i < ringLightArr.length; i++) {
+                const L = ringLightArr[i];
+                if (L.z >= -4) continue;
+                const dx = L.x - T[0], dy = L.y - T[1];
+                if (Math.abs(dx) + Math.abs(dy) > rPane * 1.65) continue;
+                const dzc = L.z * 0.34;
+                const inten = (L.i / (1 + (dzc * dzc) / (L.r2 * 1.4))) * 0.14;
+                if (inten < 0.012) continue;
+                const rad = R * (i === 0 ? 0.58 : 0.40);
+                const bg = c.createRadialGradient(L.x, L.y, 2, L.x, L.y, rad);
+                bg.addColorStop(0, `rgba(110, 255, 130, ${Math.min(0.26, inten).toFixed(3)})`);
+                bg.addColorStop(0.55, `rgba(40, 220, 120, ${Math.min(0.11, inten * 0.45).toFixed(3)})`);
+                bg.addColorStop(1, 'rgba(40, 220, 120, 0)');
+                c.fillStyle = bg;
+                c.fill();
+              }
+            }
+          }
+
+          // Sliding diagonal specular glass sheen directly on the pane path (zero stencil clip!)
+          c.globalCompositeOperation = 'lighter';
+          const shift = (RING.ry * 2.8 - RING.rx * 1.5) * R;
+          const gx0 = ctr.x - R * 0.72 + shift, gy0 = ctr.y - R * 0.72 + shift * 0.42;
+          const sheen = c.createLinearGradient(gx0, gy0, gx0 + R * 1.44, gy0 + R * 1.44);
+          sheen.addColorStop(0.0, 'rgba(205,255,225,0)');
+          sheen.addColorStop(0.41, 'rgba(205,255,225,0)');
+          sheen.addColorStop(0.49, 'rgba(215,255,230,0.085)');
+          sheen.addColorStop(0.53, 'rgba(180,255,210,0.035)');
+          sheen.addColorStop(0.58, 'rgba(205,255,225,0)');
+          sheen.addColorStop(1, 'rgba(205,255,225,0)');
+          c.fillStyle = sheen;
+          c.fill();
+        } else if (cut.glow > 0.04) {
+          // Razor incandescent seared-glass edge right along the fresh Slash 1 fracture line!
+          c.globalCompositeOperation = 'lighter';
+          const p0 = proj(tw([-cut.ux * rPane, -cut.uy * rPane, zF]));
+          const p1 = proj(tw([cut.ux * rPane, cut.uy * rPane, zF]));
+          c.strokeStyle = `rgba(210,255,225,${(cut.glow * 0.85).toFixed(3)})`;
+          c.lineWidth = Math.max(1.2, 2.6 * s);
+          c.beginPath(); c.moveTo(p0.x, p0.y); c.lineTo(p1.x, p1.y); c.stroke();
+        }
+      }
+      c.restore();
+    }
+
+    // Draws the sculpted 3D frame (or one severed half clipped at the cut) back-to-front.
+    function drawRingBody(c, R, s, M, T, scl, cut, D, nStops, ls, isMob) {
+      const faces = buildRingFaces(R, s, isMob);
+      const tw = (p) => [
+        (M[0] * p[0] + M[1] * p[1] + M[2] * p[2]) * scl + T[0],
+        (M[3] * p[0] + M[4] * p[1] + M[5] * p[2]) * scl + T[1],
+        (M[6] * p[0] + M[7] * p[1] + M[8] * p[2]) * scl + T[2],
+      ];
+      const proj = (w) => {
+        const k = D / Math.max(D * 0.2, D - w[2]);
+        return { x: W * 0.5 + (w[0] - W * 0.5) * k, y: H * 0.5 + (w[1] - H * 0.5) * k };
+      };
+      const camX = W * 0.5, camY = H * 0.5;
+
+      // Recessed smoked-jade glass sits strictly behind the raised jade bevels & clasps
+      drawRingGlass(c, R, s, tw, proj, T, cut, ls, isMob);
+
+      ringDraw.length = 0;
+      for (let fi = 0; fi < faces.length; fi++) {
+        const f = faces[fi];
+        let lv = null;
+        if (cut) {
+          lv = clipLocal(f.v, cut.nx * cut.h, cut.ny * cut.h);
+          if (lv.length < 3) continue;
+        }
+        const w0 = tw(f.v[0]), w1 = tw(f.v[1]), w2 = tw(f.v[2]), w3 = tw(f.v[3]);
+        const ax = w1[0] - w0[0], ay = w1[1] - w0[1], az = w1[2] - w0[2];
+        const bx = w3[0] - w0[0], by = w3[1] - w0[1], bz = w3[2] - w0[2];
+        let nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+        const nl = Math.hypot(nx, ny, nz) || 1;
+        nx /= nl; ny /= nl; nz /= nl;
+        const cx = (w0[0] + w1[0] + w2[0] + w3[0]) * 0.25;
+        const cy = (w0[1] + w1[1] + w2[1] + w3[1]) * 0.25;
+        const cz = (w0[2] + w1[2] + w2[2] + w3[2]) * 0.25;
+        if (nx * (camX - cx) + ny * (camY - cy) + nz * (D - cz) <= 0) continue;
+        const pts = cut ? lv.map((p) => proj(tw(p))) : [proj(w0), proj(w1), proj(w2), proj(w3)];
+        ringDraw.push({
+          f, pts, n: [nx, ny, nz],
+          depth: cz + f.layer * (cut ? 1.4 : 6.0),
+          mid: [cx, cy, cz],
+          A: f.grad ? [(w0[0] + w3[0]) * 0.5, (w0[1] + w3[1]) * 0.5, (w0[2] + w3[2]) * 0.5] : null,
+          B: f.grad ? [(w1[0] + w2[0]) * 0.5, (w1[1] + w2[1]) * 0.5, (w1[2] + w2[2]) * 0.5] : null,
+          flat: null,
+        });
+      }
+
+      // Exposed molten-jade cross-section faces where Slash 1 cleaved straight through both rings!
+      if (cut) {
+        const ux = cut.ux, uy = cut.uy;
+        const den = Math.abs(ux) + Math.abs(uy) || 1;
+        const nW = tw([-cut.h * cut.nx, -cut.h * cut.ny, 0]);
+        let cnx = nW[0] - T[0], cny = nW[1] - T[1], cnz = nW[2] - T[2];
+        const cl = Math.hypot(cnx, cny, cnz) || 1;
+        cnx /= cl; cny /= cl; cnz /= cl;
+        const outerP = isMob ? OUTER_P_MOB : OUTER_P_DESK;
+        const innerP = isMob ? INNER_P_MOB : INNER_P_DESK;
+        [[outerP, 0], [innerP, INNER_B]].forEach(([P, base]) => {
+          for (const sg of [1, -1]) {
+            const wpts = P.map(([d, z]) => {
+              const t = Math.max(0, R - (base + d) * s * SQ2) / den;
+              return tw([sg * ux * t, sg * uy * t, z * s]);
+            });
+            let mx = 0, my = 0, mz = 0;
+            for (let wi = 0; wi < wpts.length; wi++) { mx += wpts[wi][0]; my += wpts[wi][1]; mz += wpts[wi][2]; }
+            mx /= wpts.length; my /= wpts.length; mz /= wpts.length;
+            if (cnx * (camX - mx) + cny * (camY - my) + cnz * (D - mz) <= 0) continue;
+            ringShade(mx, my, mz, cnx, cny, cnz, 0, 0, D, ringTmp);
+            const g = cut.glow;
+            // White-hot emerald molten cut lip cooling down into polished emerald jade!
+            const col = `rgb(${toneC(ringTmp[0] + 340 * g)},${toneC(ringTmp[1] + 520 * g)},${toneC(ringTmp[2] + 380 * g)})`;
+            ringDraw.push({ f: null, pts: wpts.map(proj), depth: mz + 2.5, flat: col, molten: g });
+          }
+        });
+      }
+
+      ringDraw.sort((p, q) => p.depth - q.depth);
+      for (let i = 0; i < ringDraw.length; i++) {
+        const d = ringDraw[i];
+        const p = d.pts;
+        c.beginPath();
+        c.moveTo(p[0].x, p[0].y);
+        for (let k = 1; k < p.length; k++) c.lineTo(p[k].x, p[k].y);
+        c.closePath();
+        let style = d.flat;
+        if (!style) {
+          const emis = d.f.emis * RING.emis;
+          if (d.A && d.B) {
+            const pa = proj(d.A), pb = proj(d.B);
+            const gr = c.createLinearGradient(pa.x, pa.y, pb.x, pb.y);
+            for (let k = 0; k < nStops; k++) {
+              const t = k / (nStops - 1);
+              ringShade(d.A[0] + (d.B[0] - d.A[0]) * t, d.A[1] + (d.B[1] - d.A[1]) * t, d.A[2] + (d.B[2] - d.A[2]) * t,
+                d.n[0], d.n[1], d.n[2], emis, d.f.mat, D, ringTmp);
+              gr.addColorStop(t, `rgb(${toneC(ringTmp[0])},${toneC(ringTmp[1])},${toneC(ringTmp[2])})`);
+            }
+            style = gr;
+          } else {
+            ringShade(d.mid[0], d.mid[1], d.mid[2], d.n[0], d.n[1], d.n[2], emis, d.f.mat, D, ringTmp);
+            style = `rgb(${toneC(ringTmp[0])},${toneC(ringTmp[1])},${toneC(ringTmp[2])})`;
+          }
+        }
+        c.fillStyle = style;
+        c.fill();
+        if (d.molten && d.molten > 0.08) {
+          c.strokeStyle = `rgba(242,255,244,${Math.min(1, d.molten * 1.15).toFixed(3)})`;
+          c.lineWidth = Math.max(1.0, 1.8 * s);
+          c.stroke();
+        } else if (!isMob) {
+          c.strokeStyle = style;
+          c.lineWidth = 0.55;
+          c.stroke();
+        }
+      }
+      return { tw, proj };
+    }
+
+    function ringLoop(R, s, d, z, tw, proj) {
+      const rd = Math.max(1, R - d * s * SQ2);
+      const out = [];
+      for (let k = 0; k < 4; k++) out.push(proj(tw([CORNERS[k][0] * rd, CORNERS[k][1] * rd, z * s])));
+      return out;
+    }
+
+    // Crisp specular bevel ridges, backlit silhouette light-wrap (with Z-compressed dragon distance!),
+    // corner clasp glints, and racing cyber-jade energy pulses along the engraved groove.
+    function drawRingDetails(c, R, s, M, T, D, ctx3, now, nStops, isMob) {
+      const { tw, proj } = ctx3;
+      c.save();
+      c.globalCompositeOperation = 'lighter';
+      c.lineCap = 'round';
+
+      // 1) Razor specular bevel ridges catching both key light and the passing dragon!
+      const ridges = isMob
+        ? [[5.5, 13.5, 1.05, 1], [INNER_B + 2.4, 4.8, 0.72, 1]]
+        : [[5.2, 13.5, 1.1, 1], [18.2, 13.5, 0.65, -1], [INNER_B + 2.8, 4.8, 0.80, 1], [INNER_B + 6.4, 4.8, 0.55, -1]];
+      for (let ri = 0; ri < ridges.length; ri++) {
+        const [d, z, wK, side] = ridges[ri];
+        const rd = Math.max(1, R - d * s * SQ2);
+        for (let k = 0; k < 4; k++) {
+          const a = CORNERS[k], b = CORNERS[(k + 1) & 3];
+          let ox = (a[0] + b[0]) * side, oy = (a[1] + b[1]) * side;
+          const ol = Math.hypot(ox, oy) || 1;
+          ox /= ol; oy /= ol;
+          const A = tw([a[0] * rd, a[1] * rd, z * s]), B = tw([b[0] * rd, b[1] * rd, z * s]);
+          const nW = tw([ox * 0.52, oy * 0.52, 0.85]);
+          let nx = nW[0] - T[0], ny = nW[1] - T[1], nz = nW[2] - T[2];
+          const nl = Math.hypot(nx, ny, nz) || 1;
+          nx /= nl; ny /= nl; nz /= nl;
+          const pa = proj(A), pb = proj(B);
+          if (isMob) {
+            ringShade((A[0] + B[0]) * 0.5, (A[1] + B[1]) * 0.5, (A[2] + B[2]) * 0.5, nx, ny, nz, 0, 0, D, ringTmp);
+            const al = Math.max(0, Math.min(1, (ringTmp[1] - 62) / 225)) * wK;
+            if (al < 0.03) continue;
+            c.strokeStyle = `rgba(222,255,212,${al.toFixed(3)})`;
+          } else {
+            const gr = c.createLinearGradient(pa.x, pa.y, pb.x, pb.y);
+            for (let q = 0; q < nStops; q++) {
+              const t = q / (nStops - 1);
+              ringShade(A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t, A[2] + (B[2] - A[2]) * t, nx, ny, nz, 0, 0, D, ringTmp);
+              const al = Math.max(0, Math.min(1, (ringTmp[1] - 62) / 225)) * wK;
+              gr.addColorStop(t, `rgba(222,255,212,${al.toFixed(3)})`);
+            }
+            c.strokeStyle = gr;
+          }
+          c.lineWidth = Math.max(0.85, 1.25 * s);
+          c.beginPath(); c.moveTo(pa.x, pa.y); c.lineTo(pb.x, pb.y); c.stroke();
+        }
+      }
+
+      // 2) Crisp specular crest gleam along the 4 sculpted corner clasps + glowing strut energy nodes
+      const claspAl = Math.min(0.95, 0.34 + Math.max(0, RING.emis - 0.5) * 0.45);
+      c.strokeStyle = `rgba(205,255,226,${claspAl.toFixed(3)})`;
+      c.lineWidth = Math.max(0.95, 1.45 * s);
+      const nodeAl = Math.min(0.95, 0.55 * Math.min(1.4, RING.emis));
+      for (let k = 0; k < 4; k++) {
+        const cx = CORNERS[k][0], cy = CORNERS[k][1];
+        const tx = -cy, ty = cx;
+        const rRidge = R - 8.2 * s * SQ2;
+        const apexR = [cx * rRidge, cy * rRidge, 17.6 * s];
+        const eLx = (-cx - tx) * Math.SQRT1_2, eLy = (-cy - ty) * Math.SQRT1_2;
+        const eRx = (-cx + tx) * Math.SQRT1_2, eRy = (-cy + ty) * Math.SQRT1_2;
+        const pC = proj(tw(apexR));
+        const pL = proj(tw([apexR[0] + eLx * 29 * s, apexR[1] + eLy * 29 * s, 14.6 * s]));
+        const pR = proj(tw([apexR[0] + eRx * 29 * s, apexR[1] + eRy * 29 * s, 14.6 * s]));
+        c.beginPath(); c.moveTo(pL.x, pL.y); c.lineTo(pC.x, pC.y); c.lineTo(pR.x, pR.y); c.stroke();
+        // Tiny luminous plasma-cyan anchor node recessed on each cardinal bridge strut
+        const rNode = R - 34.5 * s * SQ2;
+        const pN = proj(tw([cx * rNode, cy * rNode, 3.2 * s]));
+        c.fillStyle = `rgba(60,248,188,${(nodeAl * 0.55).toFixed(3)})`;
+        c.beginPath(); c.arc(pN.x, pN.y, Math.max(2.2, 4.0 * s), 0, TAU); c.fill();
+        c.fillStyle = `rgba(235,255,244,${nodeAl.toFixed(3)})`;
+        c.beginPath(); c.arc(pN.x, pN.y, Math.max(1.0, 1.7 * s), 0, TAU); c.fill();
+      }
+
+      // 3) Backlit silhouette light-wrap (Z-compressed so far dragon at z -> -5.8 vividly rims the stone!)
+      let hasBack = false;
+      for (let i = 0; i < ringLightArr.length; i++) if (ringLightArr[i].z < 0) { hasBack = true; break; }
+      if (hasBack) {
+        const rd = R;
+        for (let k = 0; k < 4; k++) {
+          const a = CORNERS[k], b = CORNERS[(k + 1) & 3];
+          let ox = a[0] + b[0], oy = a[1] + b[1];
+          const ol = Math.hypot(ox, oy) || 1;
+          ox /= ol; oy /= ol;
+          const A = tw([a[0] * rd, a[1] * rd, 3 * s]), B = tw([b[0] * rd, b[1] * rd, 3 * s]);
+          const pa = proj(A), pb = proj(B);
+          if (isMob) {
+            const px = (A[0] + B[0]) * 0.5, py = (A[1] + B[1]) * 0.5, pz = (A[2] + B[2]) * 0.5;
+            let w = 0;
+            for (let li = 0; li < ringLightArr.length; li++) {
+              const L = ringLightArr[li];
+              if (L.z >= 0) continue;
+              const lx = L.x - px, ly = L.y - py, lzc = (L.z - pz) * 0.32;
+              const d2 = lx * lx + ly * ly + lzc * lzc;
+              const dxy = Math.hypot(lx, ly) || 1;
+              w += (L.i / (1 + d2 / L.r2)) * (0.42 + 0.58 * Math.max(0, (lx * ox + ly * oy) / dxy));
+            }
+            const al = Math.min(1, w * 0.62);
+            if (al < 0.03) continue;
+            c.strokeStyle = `rgba(128,255,156,${al.toFixed(3)})`;
+            c.lineWidth = Math.max(1.8, 4.5 * s);
+            c.globalAlpha = 0.45;
+            c.beginPath(); c.moveTo(pa.x, pa.y); c.lineTo(pb.x, pb.y); c.stroke();
+            c.globalAlpha = 1;
+            continue;
+          }
+          const gr = c.createLinearGradient(pa.x, pa.y, pb.x, pb.y);
+          let peak = 0;
+          for (let q = 0; q < nStops; q++) {
+            const t = q / (nStops - 1);
+            const px = A[0] + (B[0] - A[0]) * t, py = A[1] + (B[1] - A[1]) * t, pz = A[2] + (B[2] - A[2]) * t;
+            let w = 0;
+            for (let li = 0; li < ringLightArr.length; li++) {
+              const L = ringLightArr[li];
+              if (L.z >= 0) continue;
+              const lx = L.x - px, ly = L.y - py, lzc = (L.z - pz) * 0.32;
+              const d2 = lx * lx + ly * ly + lzc * lzc;
+              const dxy = Math.hypot(lx, ly) || 1;
+              const facing = 0.42 + 0.58 * Math.max(0, (lx * ox + ly * oy) / dxy);
+              w += (L.i / (1 + d2 / L.r2)) * facing;
+            }
+            const al = Math.min(1, w * 0.62);
+            if (al > peak) peak = al;
+            gr.addColorStop(t, `rgba(128,255,156,${al.toFixed(3)})`);
+          }
+          if (peak < 0.025) continue;
+          c.strokeStyle = gr;
+          c.lineWidth = Math.max(2.4, 7.2 * s);
+          c.globalAlpha = 0.38;
+          c.beginPath(); c.moveTo(pa.x, pa.y); c.lineTo(pb.x, pb.y); c.stroke();
+          c.lineWidth = Math.max(1.1, 1.9 * s);
+          c.globalAlpha = 1;
+          c.stroke();
+        }
+      }
+
+      // 4) Dual cyber-jade energy pulses racing around the engraved groove channel
+      const gl = ringLoop(R, s, 11.8, isMob ? 13.6 : 9.2, tw, proj);
+      let per = 0;
+      for (let k = 0; k < 4; k++) per += Math.hypot(gl[(k + 1) & 3].x - gl[k].x, gl[(k + 1) & 3].y - gl[k].y);
+      if (per > 20) {
+        c.beginPath();
+        c.moveTo(gl[0].x, gl[0].y);
+        for (let k = 1; k < 4; k++) c.lineTo(gl[k].x, gl[k].y);
+        c.closePath();
+        const dash = per * (0.12 + Math.min(0.14, Math.max(0, RING.emis - 0.6) * 0.12));
+        c.setLineDash([dash, Math.max(4, per * 0.5 - dash)]);
+        c.lineDashOffset = -((now * 0.000105 * (1 + RING.emis * 1.15)) % 1) * per;
+        const e = Math.min(1.4, RING.emis);
+        c.strokeStyle = `rgba(40,240,180,${Math.min(0.95, 0.62 * e).toFixed(3)})`;
+        c.lineWidth = Math.max(1.6, 3.0 * s);
+        c.stroke();
+        c.strokeStyle = `rgba(240,255,244,${Math.min(1, 0.78 * e).toFixed(3)})`;
+        c.lineWidth = Math.max(0.7, 1.1 * s);
+        c.stroke();
+        c.setLineDash([]);
+      }
+      c.restore();
+    }
+
+    // Near dragon casts a continuous, anatomical shadow silhouette right across the jade bevels:
+    // projects the actual rendered near-dragon canvas (head, jaws, horns, spines, smooth tapering body)
+    // onto a tiny reusable offscreen shadow buffer with depth-scaled offset & soft penumbra — ZERO segments!
+    const ringShadCanvas = document.createElement('canvas');
+    const ringShadCtx = ringShadCanvas.getContext('2d');
+    function drawDragonShadowOnRing(c, ls, cx, cy, R, D, isMob) {
+      if (!ringShadCtx || !canvas) return;
+      const pts = ls.pts;
+      let sumZ = 0, cnt = 0;
+      const reach = R * 1.65;
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i];
+        if (p.z > 1 && Math.abs(p.x - cx) < reach && Math.abs(p.y - cy) < reach) {
+          sumZ += p.z;
+          cnt++;
+        }
+      }
+      if (!cnt) return;
+      const zAvg = sumZ / cnt;
+      const al = 0.68 * Math.exp(-zAvg / (1.55 * R)) * Math.min(1, zAvg / (0.05 * R)) * ls.a;
+      if (al < 0.03) return;
+
+      const pad = R * 1.24 + 24;
+      const bx = Math.max(0, Math.floor(cx - pad));
+      const by = Math.max(0, Math.floor(cy - pad));
+      const bw = Math.min(W - bx, Math.ceil(pad * 2 + 2));
+      const bh = Math.min(H - by, Math.ceil(pad * 2 + 2));
+      if (bw < 4 || bh < 4) return;
+
+      const sc = isMob ? 0.34 : 0.5;
+      const sw = Math.max(4, Math.ceil(bw * sc));
+      const sh = Math.max(4, Math.ceil(bh * sc));
+      if (ringShadCanvas.width !== sw || ringShadCanvas.height !== sh) {
+        ringShadCanvas.width = sw;
+        ringShadCanvas.height = sh;
+      }
+
+      const ox = zAvg * SHADOW_K[0];
+      const oy = zAvg * SHADOW_K[1];
+      const zShrink = D / (D + zAvg * 0.42);
+      const blurPx = Math.min(10, 2.2 + (zAvg / R) * 6.0);
+
+      ringShadCtx.save();
+      ringShadCtx.globalCompositeOperation = 'source-over';
+      ringShadCtx.filter = 'none';
+      ringShadCtx.clearRect(0, 0, sw, sh);
+      if (!isMob) ringShadCtx.filter = `blur(${(blurPx * sc).toFixed(1)}px)`;
+      ringShadCtx.scale(sc, sc);
+      ringShadCtx.translate(-bx + ox + W * 0.5 * (1 - zShrink), -by + oy + H * 0.5 * (1 - zShrink));
+      ringShadCtx.scale(zShrink, zShrink);
+      ringShadCtx.drawImage(canvas, 0, 0, W, H);
+      ringShadCtx.restore();
+
+      ringShadCtx.save();
+      ringShadCtx.filter = 'none';
+      ringShadCtx.globalCompositeOperation = 'source-in';
+      ringShadCtx.fillStyle = 'rgb(0, 6, 2)';
+      ringShadCtx.fillRect(0, 0, sw, sh);
+      ringShadCtx.restore();
+
+      c.save();
+      c.globalCompositeOperation = 'source-atop';
+      c.globalAlpha = al;
+      c.drawImage(ringShadCanvas, bx, by, bw, bh);
+      c.restore();
+    }
+
+    // Sculpted diamond frame casts a depth-shifted shadow across the far dragon passing behind it.
+    function drawRingShadowOnBack(ls, M, T, scl, R, s, D, isMob) {
+      if (!bctx) return;
+      let sum = 0, n = 0;
+      for (let i = 0; i < ls.pts.length; i++) {
+        const p = ls.pts[i];
+        if (p.z < 0 && Math.hypot(p.x - T[0], p.y - T[1]) < R * 1.65) { sum += -p.z; n++; }
+      }
+      if (!n) return;
+      const depth = sum / n;
+      const al = 0.80 * Math.exp(-depth / (2.1 * R)) * ls.a;
+      if (al < 0.04) return;
+      const ox = depth * SHADOW_K[0], oy = depth * SHADOW_K[1];
+      const tw = (p) => [
+        (M[0] * p[0] + M[1] * p[1] + M[2] * p[2]) * scl + T[0] + ox,
+        (M[3] * p[0] + M[4] * p[1] + M[5] * p[2]) * scl + T[1] + oy,
+        (M[6] * p[0] + M[7] * p[1] + M[8] * p[2]) * scl - depth,
+      ];
+      const proj = (w) => {
+        const k = D / Math.max(D * 0.2, D - w[2]);
+        return { x: W * 0.5 + (w[0] - W * 0.5) * k, y: H * 0.5 + (w[1] - H * 0.5) * k };
+      };
+      const blur = 3 + depth * 0.035;
+      const k = D / (D + depth);
+      bctx.save();
+      bctx.globalCompositeOperation = 'source-atop';
+      bctx.lineJoin = 'miter';
+      const layers = isMob ? [[blur * 1.4, 0.42], [0, 0.52]] : [[blur * 2, 0.30], [blur, 0.36], [0, 0.44]];
+      const ringsToShadow = isMob ? [[11, 24]] : [[11, 22], [INNER_B + 4.5, 9.2]];
+      for (let ri = 0; ri < ringsToShadow.length; ri++) {
+        const [dMid, bw] = ringsToShadow[ri];
+        const lp = ringLoop(R, s, dMid, 0, tw, proj);
+        bctx.beginPath();
+        bctx.moveTo(lp[0].x, lp[0].y);
+        for (let q = 1; q < 4; q++) bctx.lineTo(lp[q].x, lp[q].y);
+        bctx.closePath();
+        for (let li = 0; li < layers.length; li++) {
+          bctx.strokeStyle = `rgba(0,4,2,${(al * layers[li][1]).toFixed(3)})`;
+          bctx.lineWidth = Math.max(1, (bw * s + layers[li][0]) * k);
+          bctx.stroke();
+        }
+      }
+      bctx.restore();
+    }
+
+    // Spawns crisp 3D-tumbling emerald-jade crystal splinters right off the 4 severed Slash 1 joints!
+    function spawnRingSplinters(ux, uy) {
+      const G = RING.geo;
+      if (!G) return;
+      const R = G.R, s = (R * SQ2) / 410;
+      const den = Math.abs(ux) + Math.abs(uy) || 1;
+      const nx = -uy, ny = ux;
+      const isMob = isTouchMobile || Math.min(W, H) <= 760;
+      const perJoint = isMob ? 2 : 4;
+      RING.splinters.length = 0;
+      for (const d of [11, INNER_B + 4.5]) {
+        const t = Math.max(0, R - d * s * SQ2) / den;
+        for (const sg of [1, -1]) {
+          const jx = G.cx + sg * ux * t, jy = G.cy + sg * uy * t;
+          for (let q = 0; q < perJoint; q++) {
+            const side = q % 2 === 0 ? 1 : -1;
+            const spd = rand(180, 520) * (0.65 + 0.35 * s);
+            RING.splinters.push({
+              x: jx + rand(-8, 8) * s,
+              y: jy + rand(-8, 8) * s,
+              vx: ux * rand(90, 320) + nx * side * spd * rand(0.45, 1.0) + rand(-60, 60),
+              vy: uy * rand(90, 320) + ny * side * spd * rand(0.45, 1.0) + rand(-120, 40),
+              grav: rand(640, 1080),
+              rot: rand(0, TAU), vr: rand(-11, 11),
+              tilt: rand(0, TAU), vtilt: rand(-14, 14),
+              w: rand(5, 13) * Math.max(0.65, s),
+              h: rand(2.5, 6.5) * Math.max(0.65, s),
+              age: 0, life: rand(0.55, 0.95),
+              hot: Math.random() < 0.45,
+            });
+          }
+        }
+      }
+    }
+
+    function updateRing(dt, now) {
+      if (!rctx) return;
+      const want = splash.classList.contains('is-charging') && !RING.gone;
+      const kk = Math.min(1, dt * 6);
+      RING.vis += ((want ? 1 : 0) - RING.vis) * kk;
+      if (want) RING.grow += (1 - RING.grow) * Math.min(1, dt * 7);
+      const charge = phase === 'charge' ? Math.min(1, (now - phaseAt) / 820) : 0;
+      const t = now * 0.001;
+      // Rich organic 3D floating gyro-drift (~8-10deg) + pointer-reactive desktop tilt + dragon-wake recoil
+      let tx = 0.145 * Math.sin(t * 0.56) - RING.ptrY * 0.19;
+      let ty = 0.175 * Math.sin(t * 0.41 + 1.05) + RING.ptrX * 0.21;
+      const G = RING.geo, ls = RING.ls;
+      if (G && ls) {
+        const hx = (ls.mouth.x - G.cx) / G.R, hy = (ls.mouth.y - G.cy) / G.R;
+        const prox = Math.exp(-(hx * hx + hy * hy) / 2.6) * ls.a;
+        ty += 0.11 * hx * prox;
+        tx -= 0.11 * hy * prox;
+      }
+      // Charging: locks dead-square toward the viewer with subtle kinetic overload tension!
+      tx *= 1 - charge; ty *= 1 - charge;
+      if (dt > 0) {
+        RING.vrx += ((tx - RING.rx) * 32 - RING.vrx * 6.8) * dt;
+        RING.vry += ((ty - RING.ry) * 32 - RING.vry * 6.8) * dt;
+        RING.rx += RING.vrx * dt;
+        RING.ry += RING.vry * dt;
+        for (let i = RING.splinters.length - 1; i >= 0; i--) {
+          const sp = RING.splinters[i];
+          sp.age += dt;
+          if (sp.age >= sp.life) { RING.splinters.splice(i, 1); continue; }
+          sp.x += sp.vx * dt; sp.y += sp.vy * dt;
+          sp.vy += sp.grav * dt;
+          sp.rot += sp.vr * dt; sp.tilt += sp.vtilt * dt;
+        }
+      }
+      const breathe = phase === 'charge' ? 1 : 0.8 + 0.2 * Math.sin(t * 1.96);
+      RING.emis = 0.62 * breathe * (1 + 2.4 * charge * charge);
+    }
+
+    function drawRing(now) {
+      if (!rctx) return;
+      const G = RING.geo;
+      const isMob = isTouchMobile || Math.min(W, H) <= 760;
+      if (!G || RING.vis < 0.01 || (RING.gone && !RING.splinters.length)) {
+        if (RING.dirtyRect) {
+          const dr = RING.dirtyRect;
+          rctx.clearRect(dr[0], dr[1], dr[2], dr[3]);
+          RING.dirtyRect = null;
+        }
+        RING.ls = null;
+        return;
+      }
+      const R = G.R, s = (R * SQ2) / 410;
+      const D = camD();
+      const nStops = isMob ? 2 : 4;
+      const ls = ringLights(R, isMob);
+      const charge = phase === 'charge' ? Math.min(1, (now - phaseAt) / 820) : 0;
+      const vib = charge > 0.35 && !RING.shatter ? (charge - 0.35) * 2.2 : 0;
+      const cx = G.cx + markShiftX + (vib ? (Math.random() - 0.5) * vib : 0);
+      const cy = G.cy + markShiftY + (vib ? (Math.random() - 0.5) * vib : 0);
+      const tilt = m3mul(m3axis(0, 1, 0, RING.ry), m3axis(1, 0, 0, RING.rx));
+
+      // On mobile idle float, keep the dedicated ring canvas painted at 30Hz (indistinguishable on slow tilt!)
+      // while still casting the far dragon shadow every frame and switching to full 60Hz for charge/recoil/split!
+      RING.frameN = (RING.frameN + 1) & 1;
+      const skipMobRedraw = isMob && RING.frameN === 1 && RING.dirtyRect && !RING.shatter &&
+        phase !== 'charge' && RING.vis > 0.96 && RING.grow > 0.99 && shake < 0.15 &&
+        Math.abs(lift - liftTarget) <= 0.25 && Math.abs(fit - fitTarget) <= 0.005;
+      if (skipMobRedraw) {
+        if (ls) drawRingShadowOnBack(ls, tilt, [cx, cy, 0], RING.grow, R, s, D, true);
+        return;
+      }
+
+      if (RING.dirtyRect) {
+        const dr = RING.dirtyRect;
+        rctx.clearRect(dr[0], dr[1], dr[2], dr[3]);
+        RING.dirtyRect = null;
+      }
+      rctx.save();
+      rctx.globalAlpha = Math.min(1, RING.vis);
+      if (!RING.shatter) {
+        const T = [cx, cy, 0];
+        if (ls) drawRingShadowOnBack(ls, tilt, T, RING.grow, R, s, D, isMob);
+        const ctx3 = drawRingBody(rctx, R, s, tilt, T, RING.grow, null, D, nStops, ls, isMob);
+        drawRingDetails(rctx, R, s, tilt, T, D, ctx3, now, nStops, isMob);
+        if (ls) drawDragonShadowOnRing(rctx, ls, cx, cy, R, D, isMob);
+        // Tight dirty-rect clear (saves ~70% pixel clear bandwidth on mobile!)
+        const pad = R * 1.24 + 24;
+        RING.dirtyRect = [
+          Math.max(0, Math.floor(cx - pad)),
+          Math.max(0, Math.floor(cy - pad)),
+          Math.min(W, Math.ceil(pad * 2 + 2)),
+          Math.min(H, Math.ceil(pad * 2 + 2)),
+        ];
+      } else {
+        // Slash 1: both severed halves hinge OPEN toward the camera (-h * angle) so their blazing
+        // white-emerald molten carved cross-sections shine right at the viewer as they tumble away!
+        const sh = RING.shatter;
+        const p = (now - sh.born) / 920;
+        if (p >= 1) {
+          RING.gone = true;
+        } else {
+          const e = easeOutCubic(Math.min(1, Math.max(0, p) * 1.25));
+          const nx = -sh.uy, ny = sh.ux;
+          rctx.globalAlpha = Math.min(1, RING.vis) * (1 - Math.max(0, Math.min(1, (p - 0.42) / 0.58)) ** 1.5);
+          for (const h of [-1, 1]) {
+            const M = m3mul(tilt, m3mul(m3axis(0, 0, 1, h * 0.20 * e), m3axis(sh.ux, sh.uy, 0, -h * 0.96 * e)));
+            const T = [
+              cx + (nx * h * 0.24 + sh.ux * h * 0.06) * R * e,
+              cy + (ny * h * 0.24 + sh.uy * h * 0.06) * R * e + 0.52 * R * p * p,
+              h * 0.26 * R * e,
+            ];
+            drawRingBody(rctx, R, s, M, T, 1, { nx, ny, h, ux: sh.ux, uy: sh.uy, glow: Math.exp(-p * 3.4) }, D, nStops, ls, isMob);
+          }
+        }
+        // Tumbling faceted emerald-jade crystal splinters bursting off the 4 severed joints!
+        if (RING.splinters.length) {
+          for (let i = 0; i < RING.splinters.length; i++) {
+            const sp = RING.splinters[i];
+            const al = Math.max(0, 1 - Math.pow(sp.age / sp.life, 1.4));
+            if (al < 0.02) continue;
+            const flip = 0.28 + 0.72 * Math.abs(Math.cos(sp.tilt));
+            rctx.save();
+            rctx.globalAlpha = al;
+            rctx.translate(sp.x, sp.y);
+            rctx.rotate(sp.rot);
+            rctx.scale(flip, 1);
+            rctx.fillStyle = sp.hot ? '#c8ffdc' : '#32b852';
+            rctx.beginPath();
+            rctx.moveTo(-sp.w, 0);
+            rctx.lineTo(-sp.w * 0.15, -sp.h);
+            rctx.lineTo(sp.w, 0);
+            rctx.lineTo(sp.w * 0.2, sp.h);
+            rctx.closePath();
+            rctx.fill();
+            rctx.strokeStyle = 'rgba(235,255,240,0.85)';
+            rctx.lineWidth = 0.8;
+            rctx.stroke();
+            rctx.restore();
+          }
+        }
+        RING.dirtyRect = [0, 0, W, H];
+      }
+      rctx.restore();
+    }
     function size() {
       W = innerWidth; H = innerHeight;
       const isMob = isTouchMobile || Math.min(W, H) <= 760;
       dpr = Math.min(devicePixelRatio || 1, isMob ? 1.25 : 2);
-      [[canvas, ctx2d], [midCanvas, mctx], [backCanvas, bctx]].forEach(([c, x]) => {
+      [[canvas, ctx2d], [midCanvas, mctx], [backCanvas, bctx], [ringCanvas, rctx]].forEach(([c, x]) => {
         if (!c || !x) return;
-        c.width = Math.max(1, Math.round(W * dpr));
-        c.height = Math.max(1, Math.round(H * dpr));
-        x.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const cDpr = (c === ringCanvas && isMob) ? 1 : dpr;
+        c.width = Math.max(1, Math.round(W * cDpr));
+        c.height = Math.max(1, Math.round(H * cDpr));
+        x.setTransform(cDpr, 0, 0, cDpr, 0, 0);
       });
       if (dragon3d) dragon3d.resize(W, H, devicePixelRatio || 1);
       dragon.len = Math.min(W, H) * (dragon.lunge ? 2 : 1.35);
       ringDirty = true;
+      RING.dirtyRect = null;
     }
     // Maps normalized strike coordinates to CSS px: unchanged on landscape (aspect >= 0.95), and
     // compresses vertical span around center on tall portrait phones so slashes keep sleek katana diagonals!
@@ -1134,16 +2089,17 @@ window.kprIntro = (function () {
     // The KPR letters' box: the 3D dragon is never drawn over them, so it always passes behind.
     const logoEl = splash.querySelector('.intro-whole .intro-logo--whole');
     function updateDragon(dt, now) {
+      // Only measure reticleEl when resizing or actively gliding lift/scale (eliminates per-frame forced layout!)
+      if (reticleEl && (ringDirty || Math.abs(lift - liftTarget) > 0.25 || Math.abs(fit - fitTarget) > 0.005)) {
+        const r = reticleEl.getBoundingClientRect();
+        if (r.width > 2) {
+          RING.geo = { cx: r.left + r.width / 2, cy: r.top + r.height / 2, R: r.width / 2 };
+          if (dragon3d) dragon3d.setRing(RING.geo.cx, RING.geo.cy, RING.geo.R);
+          ringDirty = false;
+        }
+      }
       if (dragon3d) {
         dragon3d.setLift(lift, fit);
-        // Only measure reticleEl when resizing or actively gliding lift (eliminates 2x per-frame forced layout!)
-        if (reticleEl && (ringDirty || Math.abs(lift - liftTarget) > 0.25)) {
-          const r = reticleEl.getBoundingClientRect();
-          if (r.width > 2) {
-            dragon3d.setRing(r.left + r.width / 2, r.top + r.height / 2, r.width / 2);
-            ringDirty = false;
-          }
-        }
         dragon3d.update(dt, now, phase, phaseAt);
         const passing = dragon3d.isPassing && dragon3d.isPassing(now);
         if (dt > 0 && (phase === 'charge' || phase === 'lunge' || passing)) {
@@ -1528,6 +2484,13 @@ window.kprIntro = (function () {
       }
     }
     function ringBurst() {
+      if (rctx && RING.geo && !RING.shatter) {
+        const a = at(STRIKES[0].p0), b = at(STRIKES[0].p1);
+        const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+        const ux = (b.x - a.x) / l, uy = (b.y - a.y) / l;
+        RING.shatter = { born: performance.now(), ux, uy };
+        spawnRingSplinters(ux, uy);
+      }
       const cx = W / 2, cy = H / 2, radius = Math.min(W, H) * 0.22;
       for (let i = 0; i < 20; i++) {
         const a = (i / 20) * TAU + (Math.random() - 0.5) * 0.3;
@@ -1541,6 +2504,7 @@ window.kprIntro = (function () {
       lift += (liftTarget - lift) * Math.min(1, dt * 7);
       fit += (fitTarget - fit) * Math.min(1, dt * 7);
       updateDragon(dt, now);
+      updateRing(dt, now);
       const charge = phase === 'charge' ? Math.min(1, (now - phaseAt) / 820) : 0;
       if (phase === 'charge') {
         focus = easeInCubic(charge);
@@ -1649,6 +2613,11 @@ window.kprIntro = (function () {
         }
       }
 
+      // Draw dragon first so ctx2d holds ONLY the pure near-dragon silhouette when drawRing projects its shadow!
+      drawDragon(now);
+      [ctx2d, mctx, bctx].forEach((c) => { if (c) c.globalCompositeOperation = 'source-over'; });
+      drawRing(now);
+
       // focus lines: speed lines pulling in toward the mark while it charges
       if (focus > 0.02) {
         const cx = W / 2, cy = H / 2, R = Math.hypot(W, H) * 0.6, rMin = Math.min(W, H) * 0.3;
@@ -1685,8 +2654,6 @@ window.kprIntro = (function () {
       }
       ctx2d.globalCompositeOperation = 'source-over';
 
-      drawDragon(now);
-      [ctx2d, mctx, bctx].forEach((c) => { if (c) c.globalCompositeOperation = 'source-over'; });
       // Progressive KPR scar / cut seam / 38-shard cataclysmic crumble overlay
       drawLogoDamage(now);
 
@@ -1802,11 +2769,17 @@ window.kprIntro = (function () {
     return {
       start() {
         if (running) return;
+        Object.assign(RING, { vis: 0, grow: 0.78, rx: 0, ry: 0, vrx: 0, vry: 0, ptrX: 0, ptrY: 0, shatter: null, gone: false, ls: null, dirtyRect: null });
+        RING.splinters.length = 0;
         size();
         seedAmbient();
         running = true;
         lastFrame = performance.now();
         window.addEventListener('resize', size);
+        if (!isTouchMobile) {
+          splash.addEventListener('pointermove', onRingPointerMove, { passive: true });
+          splash.addEventListener('pointerleave', onRingPointerLeave, { passive: true });
+        }
         raf = requestAnimationFrame(tick);
       },
       charge() { phase = 'charge'; phaseAt = performance.now(); },
@@ -1855,9 +2828,12 @@ window.kprIntro = (function () {
         cancelAnimationFrame(raf);
         clearTimeout(glitchTimer);
         window.removeEventListener('resize', size);
+        splash.removeEventListener('pointermove', onRingPointerMove);
+        splash.removeEventListener('pointerleave', onRingPointerLeave);
         ctx2d.clearRect(0, 0, W, H);
         if (mctx) mctx.clearRect(0, 0, W, H);
         if (bctx) bctx.clearRect(0, 0, W, H);
+        if (rctx) rctx.clearRect(0, 0, W, H);
         if (dragon3d) dragon3d.dispose();
         marks.forEach((m) => { m.style.transform = ''; });
       },

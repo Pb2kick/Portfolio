@@ -3036,6 +3036,27 @@
       setLogo(l, t, r, b) {
         if (r - l > 4 && b - t > 4) logoRectPx = { l, t, r, b };
       },
+      // For script.js's 3D jade diamond: the dragon as a moving light + shadow caster, in the diamond's
+      // px space (x/y = screen px on the z = 0 plane, z = px toward the camera; camera 9.2 units back).
+      lightState() {
+        if (!hist.length || alpha < 0.02 || lunge || debugOverride) return null;
+        const pxw = H / (2 * HALF_H_AT_Z0);
+        const hs = dragonBaseScale() * growNow;
+        const n = Math.min(hist.length, BODY_RINGS);
+        const step = Math.max(1, Math.floor(n / 18));
+        const pts = [];
+        for (let i = 0; i < n; i += step) {
+          const p = hist[i];
+          const u = i / Math.max(1, n - 1);
+          const taper = Math.pow(Math.max(0.025, 1 - u * 0.97), 0.74);
+          pts.push({ x: W * 0.5 + p.x * pxw, y: H * 0.5 - p.y * pxw, z: p.z * pxw, r: hs * 0.34 * taper * pxw, u });
+        }
+        return {
+          a: alpha, pow: power, pxw, camD: 9.2 * pxw,
+          mouth: { x: W * 0.5 + mouthWorldPos[0] * pxw, y: H * 0.5 - mouthWorldPos[1] * pxw, z: mouthWorldPos[2] * pxw },
+          pts,
+        };
+      },
       // Read-only snapshot for checking the orbit in the browser console.
       debugState() {
         const pxPerWorld = H / (2 * HALF_H_AT_Z0);
