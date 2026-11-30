@@ -3995,31 +3995,234 @@ window.kprLenis = null;
   });
 })();
 
-// ---- "Email" button: copies the address and says so ----
+// ---- "Email" button + Dual-Channel Engagement Console (Internship / OJT <-> Freelance) ----
 (function () {
+  const EMAIL = 'kenpatrick.ranis@gmail.com';
   const toast = document.querySelector('.toast');
-  function showToast(text) {
+  function showToast(text, hanzo) {
     if (!toast) return;
+    toast.classList.toggle('toast--hanzo', !!hanzo);
     toast.textContent = text;
     toast.classList.add('is-visible');
     clearTimeout(showToast.timer);
-    showToast.timer = setTimeout(() => toast.classList.remove('is-visible'), 2400);
+    showToast.timer = setTimeout(() => toast.classList.remove('is-visible'), 2500);
+  }
+  async function copyToClipboard(text) {
+    try { await navigator.clipboard.writeText(text); return true; } catch (e) {
+      const field = document.createElement('textarea');
+      field.value = text; field.setAttribute('readonly', ''); field.style.position = 'fixed'; field.style.opacity = '0';
+      document.body.appendChild(field); field.select();
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch (err) { ok = false; }
+      field.remove();
+      return ok;
+    }
   }
   document.querySelectorAll('[data-copy]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const text = btn.dataset.copy;
-      let ok = false;
-      try { await navigator.clipboard.writeText(text); ok = true; } catch (e) {
-        // Older browsers or a blocked clipboard: fall back to a hidden text field.
-        const field = document.createElement('textarea');
-        field.value = text; field.setAttribute('readonly', ''); field.style.position = 'fixed'; field.style.opacity = '0';
-        document.body.appendChild(field); field.select();
-        try { ok = document.execCommand('copy'); } catch (err) { ok = false; }
-        field.remove();
-      }
-      showToast(ok ? 'Email copied to clipboard: ' + text : 'Couldn’t copy it. My email is ' + text);
+      const ok = await copyToClipboard(text);
+      const isCyan = !!btn.closest('[data-cta-mode="freelance"]');
+      showToast(ok ? 'Email copied to clipboard: ' + text : 'Couldn’t copy it. My email is ' + text, isCyan);
     });
   });
+
+  // ---- Dual-channel engagement console ----
+  const section = document.querySelector('[data-cta-console]');
+  if (!section) return;
+  const titleEl = section.querySelector('[data-cta-title]');
+  const briefLink = section.querySelector('[data-cta-brief-launch]');
+  const copyBriefBtn = section.querySelector('[data-cta-copy-brief]');
+  const scopeHint = section.querySelector('[data-cta-scope-hint]');
+  const scopeVal = section.querySelector('[data-cta-scope-val]');
+  const glider = section.querySelector('[data-cta-glider]');
+  const beam = section.querySelector('[data-cta-beam]');
+  const panelBox = section.querySelector('[data-cta-panel-box]');
+  const tabList = section.querySelector('[data-cta-tabs]');
+  const tabs = Array.from(section.querySelectorAll('[data-cta-tab]'));
+  const panels = Array.from(section.querySelectorAll('[data-cta-panel]'));
+  const leftPanes = Array.from(section.querySelectorAll('[data-cta-left]'));
+  const switches = Array.from(section.querySelectorAll('[data-cta-switch]'));
+  const chips = Array.from(section.querySelectorAll('[data-cta-scope]'));
+
+  const COPY = {
+    internship: {
+      titleHtml: 'Looking for an intern?<br>Let’s build something real.',
+    },
+    freelance: {
+      titleHtml: 'Got a project to ship?<br>Let’s build it together.',
+    },
+  };
+
+  let mode = section.dataset.ctaMode || 'internship';
+  const picked = [];
+
+  function buildMailto() {
+    if (mode === 'internship' && !picked.length) {
+      return `mailto:${EMAIL}?subject=${encodeURIComponent('Internship / OJT Inquiry')}&body=${encodeURIComponent('Hi Ken,\n\nWe saw your portfolio and would like to discuss an internship opportunity.\n\nTeam / Company: \nSetup (on-site / hybrid / remote): \nDetails: ')}`;
+    }
+    const scopeLine = picked.length ? picked.join(', ') : 'Web / Mobile / Desktop / UI';
+    const subject = picked.length ? `Freelance Project — ${picked.slice(0, 2).join(' + ')}` : 'Freelance Project Inquiry';
+    const body = `Hi Ken,\n\nI'm looking to collaborate on a freelance project.\n\nScope: ${scopeLine}\nTimeline: \nProject details: `;
+    return `mailto:${EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  }
+
+  function buildBriefText() {
+    const scopeLine = picked.length ? picked.join(', ') : 'Web · Mobile · Desktop · UI';
+    return `To: ${EMAIL}\nSubject: ${picked.length ? 'Freelance Project — ' + picked.slice(0, 2).join(' + ') : 'Freelance Project Inquiry'}\nScope: ${scopeLine}\nTimeline: \nDetails: `;
+  }
+
+  function syncScopes() {
+    const count = picked.length;
+    if (scopeHint) {
+      scopeHint.textContent = count
+        ? `${count} selected · project brief pre-filled`
+        : 'Pick what you need to pre-fill a brief';
+      scopeHint.classList.toggle('has-picks', count > 0);
+    }
+    if (scopeVal) {
+      scopeVal.textContent = count ? picked.join(', ') : 'Web · Mobile · Desktop · UI';
+    }
+    const href = buildMailto();
+    if (briefLink) {
+      briefLink.href = mode === 'freelance' || count ? href : `mailto:${EMAIL}?subject=${encodeURIComponent('Freelance Project Inquiry')}`;
+    }
+  }
+
+  function sweepBeam() {
+    if (!beam || !panelBox || reduceMotion) return;
+    const h = panelBox.offsetHeight || 280;
+    if (window.gsap) {
+      window.gsap.killTweensOf(beam);
+      window.gsap.fromTo(beam,
+        { y: 0, opacity: 0.95 },
+        { y: h, opacity: 0, duration: 0.56, ease: 'power3.out' });
+    } else if (beam.animate) {
+      beam.animate([
+        { transform: 'translateY(0px)', opacity: 0.9 },
+        { transform: `translateY(${h}px)`, opacity: 0 },
+      ], { duration: 520, easing: 'cubic-bezier(.16,1,.3,1)' });
+    }
+  }
+
+  function setMode(next, opts) {
+    if (next !== 'internship' && next !== 'freelance') return;
+    const silent = opts && opts.silent;
+    const changed = next !== mode;
+    mode = next;
+    section.dataset.ctaMode = mode;
+
+    switches.forEach((btn) => {
+      const on = btn.dataset.ctaSwitch === mode;
+      btn.classList.toggle('is-active', on);
+      if (btn.hasAttribute('aria-pressed')) btn.setAttribute('aria-pressed', String(on));
+    });
+    tabs.forEach((tab) => {
+      const on = tab.dataset.ctaTab === mode;
+      tab.classList.toggle('is-active', on);
+      tab.setAttribute('aria-selected', String(on));
+      tab.tabIndex = on ? 0 : -1;
+    });
+    if (glider) {
+      glider.style.transform = mode === 'freelance' ? 'translateX(100%)' : 'translateX(0%)';
+    }
+
+    const incoming = panels.find((p) => p.dataset.ctaPanel === mode);
+    const incomingLeft = leftPanes.find((p) => p.dataset.ctaLeft === mode);
+    panels.forEach((p) => {
+      const on = p === incoming;
+      p.classList.toggle('is-active', on);
+      p.inert = !on;
+      p.setAttribute('aria-hidden', String(!on));
+    });
+    leftPanes.forEach((p) => {
+      const on = p === incomingLeft;
+      p.classList.toggle('is-active', on);
+      p.inert = !on;
+      p.setAttribute('aria-hidden', String(!on));
+    });
+
+    if (changed && !silent) {
+      sweepBeam();
+      const spec = COPY[mode];
+      const G = window.gsap;
+      if (titleEl) {
+        titleEl.innerHTML = spec.titleHtml;
+        if (G && !reduceMotion) {
+          G.fromTo(titleEl, { autoAlpha: 0.25, y: 10 }, { autoAlpha: 1, y: 0, duration: 0.42, ease: 'power3.out', clearProps: 'transform,opacity,visibility' });
+        } else {
+          titleEl.style.opacity = '';
+        }
+      }
+      if (incomingLeft && G && !reduceMotion) {
+        G.fromTo(incomingLeft, { autoAlpha: 0, y: 8 }, { autoAlpha: 1, y: 0, duration: 0.36, ease: 'power2.out', clearProps: 'transform,opacity,visibility' });
+      }
+      if (incoming && G && !reduceMotion) {
+        G.fromTo(incoming, { autoAlpha: 0, y: 8 }, { autoAlpha: 1, y: 0, duration: 0.36, ease: 'power2.out', clearProps: 'transform,opacity,visibility' });
+      }
+    }
+    syncScopes();
+  }
+
+  switches.forEach((btn) => {
+    btn.addEventListener('click', () => setMode(btn.dataset.ctaSwitch));
+  });
+  tabs.forEach((tab) => {
+    tab.addEventListener('click', () => setMode(tab.dataset.ctaTab));
+  });
+  if (tabList) {
+    tabList.addEventListener('keydown', (e) => {
+      const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
+      if (!keys.includes(e.key)) return;
+      e.preventDefault();
+      const idx = tabs.indexOf(document.activeElement);
+      let nextIdx = idx;
+      if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabs.length;
+      else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + tabs.length) % tabs.length;
+      else if (e.key === 'Home') nextIdx = 0;
+      else if (e.key === 'End') nextIdx = tabs.length - 1;
+      const target = tabs[nextIdx];
+      if (target) { target.focus(); setMode(target.dataset.ctaTab); }
+    });
+  }
+
+  chips.forEach((chip) => {
+    chip.addEventListener('click', () => {
+      const label = chip.dataset.ctaScope;
+      const i = picked.indexOf(label);
+      if (i === -1) {
+        picked.push(label);
+        chip.classList.add('is-picked');
+        chip.setAttribute('aria-pressed', 'true');
+        // Picking any freelance deliverable automatically shifts the console into Freelance mode!
+        if (mode !== 'freelance') setMode('freelance');
+        else syncScopes();
+      } else {
+        picked.splice(i, 1);
+        chip.classList.remove('is-picked');
+        chip.setAttribute('aria-pressed', 'false');
+        syncScopes();
+      }
+    });
+  });
+
+  if (copyBriefBtn) {
+    copyBriefBtn.addEventListener('click', async () => {
+      const ok = await copyToClipboard(buildBriefText());
+      showToast(ok ? 'Freelance brief & email copied to clipboard' : 'Couldn’t copy it. Email: ' + EMAIL, true);
+    });
+  }
+
+  // Subtle pointer-tracking radial glint across the chamfered console chassis (desktop mouse only)
+  if (panelBox && !isTouchMobile && window.matchMedia && matchMedia('(hover: hover) and (pointer: fine)').matches) {
+    panelBox.addEventListener('pointermove', (e) => {
+      const r = panelBox.getBoundingClientRect();
+      panelBox.style.setProperty('--mx', (e.clientX - r.left).toFixed(1) + 'px');
+      panelBox.style.setProperty('--my', (e.clientY - r.top).toFixed(1) + 'px');
+    }, { passive: true });
+  }
+
+  setMode(mode, { silent: true });
 })();
 
 // Run once the intro has finished (or straight away when there's none).

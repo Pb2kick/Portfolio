@@ -55,7 +55,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Titillium+Web:wght@300;400;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="styles.css?v=16">
+    <link rel="stylesheet" href="styles.css?v=17">
     <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/ScrollTrigger.min.js" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/SplitText.min.js" defer></script>
@@ -63,7 +63,7 @@
     <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/ScrambleTextPlugin.min.js" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/lenis@1.1.13/dist/lenis.min.js" defer></script>
     <script src="dragon3d.js?v=25" defer></script>
-    <script src="script.js?v=24" defer></script>
+    <script src="script.js?v=25" defer></script>
     <script src="motion.js?v=3" defer></script>
   </head>
   <body id="top">
@@ -1233,18 +1233,27 @@
         </div>
       </div>
 
-      <!-- Contact -->
-      <section id="contact" class="cta band-dark" aria-labelledby="cta-title">
+      <!-- Contact: Dual-Channel Engagement Console (Internship / OJT × Freelance) -->
+      <section id="contact" class="cta band-dark" aria-labelledby="cta-title" data-cta-console data-cta-mode="internship">
         <div class="wrap">
           <div class="cta-top">
-            <p class="label">Next up / Internships</p>
-            <p class="cta-status"><span class="status-dot" aria-hidden="true"></span>Open to internship opportunities</p>
+            <div class="cta-channels" role="group" aria-label="Engagement availability">
+              <button class="cta-channel cta-channel--internship is-active" type="button" data-cta-switch="internship" aria-pressed="true">
+                <span class="status-dot" aria-hidden="true"></span>
+                <span>Internships · 500h OJT</span>
+              </button>
+              <button class="cta-channel cta-channel--freelance" type="button" data-cta-switch="freelance" aria-pressed="false">
+                <span class="status-dot status-dot--hanzo" aria-hidden="true"></span>
+                <span>Freelance · Open for builds</span>
+              </button>
+            </div>
           </div>
+
           <div class="cta-body">
             <div class="cta-main">
-              <h2 id="cta-title" class="cta-title">Looking for an intern?<br>Let’s build something real.</h2>
+              <h2 id="cta-title" class="cta-title" data-cta-title>Looking for an intern?<br>Let’s build something real.</h2>
               <!-- The dock already links the résumé, LinkedIn and GitHub; this spells out the address
-                   so it can be read and copied at a glance. -->
+                   so it can be read and copied in one click. -->
               <div class="cta-contacts">
                 <p class="cta-address">kenpatrick.ranis@gmail.com</p>
                 <button class="cta-copy" type="button" data-copy="kenpatrick.ranis@gmail.com" aria-label="Copy my email address">
@@ -1252,18 +1261,95 @@
                   Copy
                 </button>
               </div>
-              <p class="cta-note">Graduating IT student building practical software and AI-assisted workflows. Looking for an internship to ship real code and learn from experienced engineering teams.</p>
+
+              <!-- Stacked in one CSS Grid cell (1 / 1) so switching between OJT and Freelance keeps
+                   the section height and footer position locked with 0px shift. -->
+              <div class="cta-mode-stack">
+                <div class="cta-mode-pane is-active" data-cta-left="internship">
+                  <p class="cta-note">Graduating IT student building practical web, Android, and desktop apps. Looking for an internship to ship real code and learn from experienced engineering teams.</p>
+                  <div class="cta-scopes cta-scopes--ojt" aria-labelledby="cta-ojt-tracks-label">
+                    <div class="cta-scopes-head">
+                      <span id="cta-ojt-tracks-label" class="cta-scopes-title">Open to roles in</span>
+                      <span class="cta-scopes-hint">500h OJT · Ready to onboard</span>
+                    </div>
+                    <ul class="cta-scopes-list">
+                      <li><span class="cta-tag">Full-Stack Web</span></li>
+                      <li><span class="cta-tag">Android Development</span></li>
+                      <li><span class="cta-tag">Desktop Software</span></li>
+                      <li><span class="cta-tag">UI &amp; Frontend</span></li>
+                    </ul>
+                  </div>
+                </div>
+
+                <div class="cta-mode-pane" data-cta-left="freelance" inert>
+                  <p class="cta-note">From fast landing pages and React/Django web apps to offline-first Android and Tauri desktop tools. Pick what you need below to pre-fill a direct email brief.</p>
+                  <div class="cta-scopes" aria-labelledby="cta-scopes-label">
+                    <div class="cta-scopes-head">
+                      <span id="cta-scopes-label" class="cta-scopes-title">Freelance scope</span>
+                      <span class="cta-scopes-hint" data-cta-scope-hint aria-live="polite">Pick what you need to pre-fill a brief</span>
+                    </div>
+                    <ul class="cta-scopes-list">
+                      <li><button class="cta-chip" type="button" data-cta-scope="Web Apps & APIs" aria-pressed="false">Web Apps &amp; APIs</button></li>
+                      <li><button class="cta-chip" type="button" data-cta-scope="Android & Mobile" aria-pressed="false">Android &amp; Mobile</button></li>
+                      <li><button class="cta-chip" type="button" data-cta-scope="Desktop Tools" aria-pressed="false">Desktop Tools</button></li>
+                      <li><button class="cta-chip" type="button" data-cta-scope="Landing Pages & UI" aria-pressed="false">Landing Pages &amp; UI</button></li>
+                    </ul>
+                  </div>
+                </div>
+              </div>
             </div>
-            <!-- The practical details a school or employer needs to place an intern, as a spec
-                 sheet beside the way to reach me. The required hours lead: they're checked first. -->
-            <aside class="cta-ojt" aria-labelledby="ojt-title">
-              <h3 id="ojt-title" class="label">OJT details</h3>
-              <dl class="ojt-list">
-                <div class="ojt-hours"><dt>Hours required</dt><dd><span class="ojt-num">500</span> hours</dd></div>
-                <div><dt>Setup</dt><dd>On-site, hybrid or remote</dd></div>
-                <div><dt>Based in</dt><dd>Cebu, Philippines</dd></div>
-              </dl>
-              <a class="btn btn--lime ojt-resume" href="assets/Ken-Patrick-R-Ranis-Resume.pdf" target="_blank" rel="noopener" data-resume-open>View résumé <span aria-hidden="true">↗</span></a>
+
+            <!-- Dual-channel chamfered spec console: switches smoothly between OJT placement details
+                 (Genji Green) and Freelance project specs + brief launcher (Hanzo Blue). -->
+            <aside class="cta-ojt cta-console" aria-label="Engagement details" data-cta-panel-box>
+              <div class="cta-beam" aria-hidden="true" data-cta-beam></div>
+              <div class="cta-tabs" role="tablist" aria-label="Engagement track" data-cta-tabs>
+                <span class="cta-tab-glider" aria-hidden="true" data-cta-glider></span>
+                <button id="cta-tab-internship" class="cta-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="cta-panel-internship" data-cta-tab="internship">
+                  <span class="status-dot" aria-hidden="true"></span>
+                  <span>OJT / Internship</span>
+                </button>
+                <button id="cta-tab-freelance" class="cta-tab" type="button" role="tab" aria-selected="false" aria-controls="cta-panel-freelance" data-cta-tab="freelance" tabindex="-1">
+                  <span class="status-dot status-dot--hanzo" aria-hidden="true"></span>
+                  <span>Freelance</span>
+                </button>
+              </div>
+
+              <div class="cta-panels">
+                <div id="cta-panel-internship" class="cta-panel is-active" role="tabpanel" aria-labelledby="cta-tab-internship" data-cta-panel="internship">
+                  <dl class="ojt-list">
+                    <div class="ojt-hours"><dt>Hours required</dt><dd><span class="ojt-num">500</span> hours</dd></div>
+                    <div><dt>Focus</dt><dd>Web, mobile &amp; desktop</dd></div>
+                    <div><dt>Setup</dt><dd>On-site, hybrid or remote</dd></div>
+                    <div><dt>Based in</dt><dd>Cebu, Philippines</dd></div>
+                  </dl>
+                  <a class="btn btn--lime ojt-resume" href="assets/Ken-Patrick-R-Ranis-Resume.pdf" target="_blank" rel="noopener" data-resume-open>View résumé <span aria-hidden="true">↗</span></a>
+                  <div class="cta-panel-sub">
+                    <button class="cta-sub-btn cta-sub-btn--lime" type="button" data-copy="kenpatrick.ranis@gmail.com">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                      Copy email
+                    </button>
+                    <a class="cta-sub-btn cta-sub-btn--lime" href="assets/Ken-Patrick-R-Ranis-Resume.pdf" download="Ken-Patrick-R-Ranis-Resume.pdf">Download PDF ↓</a>
+                  </div>
+                </div>
+
+                <div id="cta-panel-freelance" class="cta-panel" role="tabpanel" aria-labelledby="cta-tab-freelance" data-cta-panel="freelance" inert>
+                  <dl class="ojt-list">
+                    <div class="ojt-hours"><dt>Availability</dt><dd><span class="ojt-num ojt-num--hanzo">OPEN</span> for projects</dd></div>
+                    <div><dt>Scope</dt><dd class="cta-scope-val" data-cta-scope-val>Web · Mobile · Desktop · UI</dd></div>
+                    <div><dt>Engagement</dt><dd>Per-project or hourly</dd></div>
+                    <div><dt>Timezone</dt><dd>Cebu, PH (UTC+8) · Remote</dd></div>
+                  </dl>
+                  <a class="btn btn--hanzo ojt-resume" href="mailto:kenpatrick.ranis@gmail.com?subject=Freelance%20Project%20Inquiry&body=Hi%20Ken%2C%0A%0AI%27m%20interested%20in%20working%20together%20on%20a%20freelance%20project.%0A%0AScope%3A%20%0ATimeline%3A%20%0ADetails%3A%20" data-cta-brief-launch>Draft project brief <span aria-hidden="true">↗</span></a>
+                  <div class="cta-panel-sub">
+                    <button class="cta-sub-btn" type="button" data-cta-copy-brief>
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                      Copy brief + email
+                    </button>
+                    <a class="cta-sub-btn" href="assets/Ken-Patrick-R-Ranis-Resume.pdf" target="_blank" rel="noopener" data-resume-open>View résumé ↗</a>
+                  </div>
+                </div>
+              </div>
             </aside>
           </div>
         </div>
