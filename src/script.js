@@ -4056,6 +4056,7 @@ window.kprLenis = null;
 
   let mode = section.dataset.ctaMode || 'internship';
   const picked = [];
+  const contactDragons = window.createContactDragons ? window.createContactDragons(section, mode) : null;
 
   function buildMailto() {
     if (mode === 'internship' && !picked.length) {
@@ -4144,6 +4145,7 @@ window.kprLenis = null;
 
     if (changed && !silent) {
       sweepBeam();
+      if (contactDragons) contactDragons.setTrack(mode);
       const spec = COPY[mode];
       const G = window.gsap;
       if (titleEl) {
@@ -4194,6 +4196,7 @@ window.kprLenis = null;
         picked.push(label);
         chip.classList.add('is-picked');
         chip.setAttribute('aria-pressed', 'true');
+        if (contactDragons) contactDragons.pulse();
         // Picking any freelance deliverable automatically shifts the console into Freelance mode!
         if (mode !== 'freelance') setMode('freelance');
         else syncScopes();

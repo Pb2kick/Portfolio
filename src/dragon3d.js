@@ -720,6 +720,8 @@
     uniform float uClipSide;
     uniform float uDepthCue;
     uniform float uHasDeriv;
+    uniform float uBlue;
+    uniform float uDissolve;
     // The KPR logo as a mask (its PNG's alpha) and where it sits in this framebuffer, in pixels
     // from the bottom-left: x0, y0, x1, y1. Lets the front pass cut the dragon away wherever it
     // would cover a letter, so KPR always reads as in front of it.
@@ -837,8 +839,10 @@
         float depthScale = (1.0 - farT * 0.55) * (1.0 + nearT * 0.22);
         float intensity = (halo * 0.38 + core * 0.92) * vCavity * (0.76 + 0.55 * uPower) * uAlpha * clipFade * depthScale;
         if (intensity < 0.003) discard;
-        vec3 col = mix(vec3(0.20, 0.88, 0.16), vec3(0.92, 1.00, 0.60), core);
-        col = mix(col, vec3(0.08, 0.44, 0.22), farT * 0.45);
+        vec3 colG = mix(vec3(0.20, 0.88, 0.16), vec3(0.92, 1.00, 0.60), core);
+        vec3 colB = mix(vec3(0.14, 0.62, 1.00), vec3(0.76, 0.96, 1.00), core);
+        vec3 col = mix(colG, colB, uBlue);
+        col = mix(col, mix(vec3(0.08, 0.44, 0.22), vec3(0.06, 0.24, 0.56), uBlue), farT * 0.45);
         vec3 outRgb = col * intensity;
         gl_FragColor = vec4(outRgb, clamp(max(outRgb.r, max(outRgb.g, outRgb.b)), 0.0, 1.0));
         return;
@@ -893,19 +897,19 @@
         float rootFade = smoothstep(0.0, 0.15, vUv.x);
         float tipFade = pow(1.0 - smoothstep(0.12, 1.0, vUv.x), 1.42);
         float depthAura = (1.0 - farT * 0.56) * (1.0 + nearT * 0.26);
-        float envelope = rootFade * tipFade * vCavity * (0.80 + 0.64 * uPower) * uAlpha * clipFade * depthAura;
+        float envelope = rootFade * tipFade * vCavity * (0.80 + 0.64 * uPower) * uAlpha * (1.0 - uDissolve * 0.55) * clipFade * depthAura;
 
         float energy = (mist * 0.42 + filament * 0.92 + thread * 0.55) * envelope;
         if (energy < 0.003) discard;
 
-        // Multi-stop Overwatch spirit gradient: deep translucent emerald mist -> vivid jade -> lime-white core.
-        vec3 colMist = vec3(0.06, 0.58, 0.15);
-        vec3 colJade = vec3(0.32, 0.92, 0.18);
-        vec3 colHot  = vec3(0.88, 1.00, 0.52);
+        // Multi-stop Overwatch spirit gradient: Genji emerald jade <-> Hanzo Dragonstrike sapphire blue.
+        vec3 colMist = mix(vec3(0.06, 0.58, 0.15), vec3(0.05, 0.30, 0.72), uBlue);
+        vec3 colJade = mix(vec3(0.32, 0.92, 0.18), vec3(0.18, 0.68, 1.00), uBlue);
+        vec3 colHot  = mix(vec3(0.88, 1.00, 0.52), vec3(0.78, 0.96, 1.00), uBlue);
         vec3 outRgb = colMist * (mist * 0.44)
                     + colJade * (filament * 0.68 + thread * 0.48)
                     + colHot  * (pow(clamp(filament, 0.0, 1.0), 1.8) * (0.58 + 0.35 * uPower));
-        outRgb = mix(outRgb, vec3(0.04, 0.36, 0.20) * (mist + filament), farT * 0.48);
+        outRgb = mix(outRgb, mix(vec3(0.04, 0.36, 0.20), vec3(0.04, 0.18, 0.46), uBlue) * (mist + filament), farT * 0.48);
         outRgb *= envelope;
 
         gl_FragColor = vec4(outRgb, clamp(max(outRgb.r, max(outRgb.g, outRgb.b)), 0.0, 1.0));
@@ -917,13 +921,25 @@
       if (!gl_FrontFacing) N = -N;
       vec3 V = normalize(uCamPos - vWorldPos);
 
+      // Blazing FBM spirit-fire dissolve / summon materialization edge (inactive when uDissolve == 0)
+      float dissolveGlow = 0.0;
+      if (uDissolve > 0.004) {
+        float dn = fbm(vWorldPos.xy * 1.45 + vec2(uTime * 0.5, -uTime * 0.8));
+        float cut = uDissolve * 1.22 - 0.10;
+        if (dn < cut) discard;
+        dissolveGlow = (1.0 - smoothstep(cut, cut + 0.14, dn)) * 1.9;
+      }
+
       // Blazing Incandescent Spirit Core: Eyes + Deep Inner Throat (MAT_FURNACE = 3.0)
       if (vMat > 2.5 && vMat < 3.5) {
         float flicker = 0.95 + 0.05 * sin(uTime * 15.0 + vWorldPos.x * 4.5);
         float core = clamp(0.24 + pow(abs(dot(N, V)), 0.85) * 0.76, 0.0, 1.0);
-        // Luminous chartreuse-lime edge -> warm glowing cream-white core; dims into misty depth when behind KPR
-        vec3 hotCol = mix(vec3(0.76, 0.98, 0.22), vec3(1.0, 1.0, 0.88), core) * (1.28 * flicker + uPower * 0.22);
-        hotCol = mix(hotCol, vec3(0.28, 0.64, 0.16), farT * 0.46) * (1.0 - farT * 0.42) * (1.0 + nearT * 0.10);
+        // Luminous chartreuse-lime <-> electric cerulean-white spirit core
+        vec3 hotEdge = mix(vec3(0.76, 0.98, 0.22), vec3(0.32, 0.84, 1.00), uBlue);
+        vec3 hotCore = mix(vec3(1.0, 1.0, 0.88), vec3(0.94, 0.99, 1.00), uBlue);
+        vec3 hotCol = mix(hotEdge, hotCore, core) * (1.28 * flicker + uPower * 0.22);
+        hotCol = mix(hotCol, mix(vec3(0.28, 0.64, 0.16), vec3(0.14, 0.42, 0.78), uBlue), farT * 0.46) * (1.0 - farT * 0.42) * (1.0 + nearT * 0.10);
+        hotCol += mix(vec3(0.78, 1.00, 0.56), vec3(0.68, 0.93, 1.00), uBlue) * dissolveGlow;
         float a = clamp(uAlpha, 0.0, 1.0);
         gl_FragColor = vec4(hotCol * a, a);
         return;
@@ -967,15 +983,15 @@
       #endif
       float chiPulse = smoothstep(0.50, 0.92, flowWave) * (0.10 + 0.24 * uPower);
 
-      // Calibrated directly to Ref 1-4 so EVERY brow ridge, nostril, ear scoop & mane blade reads sharply!
-      vec3 colCrease = vec3(0.11, 0.26, 0.03);
-      vec3 colShadow = vec3(0.28, 0.52, 0.07);
-      vec3 colMid    = vec3(0.49, 0.76, 0.13);
-      vec3 colBright = vec3(0.68, 0.89, 0.24);
-      vec3 colRim    = vec3(0.92, 1.00, 0.54);
+      // Calibrated directly to Ref 1-4 (Genji carved jade <-> Hanzo Dragonstrike carved sapphire)
+      vec3 colCrease = mix(vec3(0.11, 0.26, 0.03), vec3(0.03, 0.11, 0.28), uBlue);
+      vec3 colShadow = mix(vec3(0.28, 0.52, 0.07), vec3(0.07, 0.28, 0.62), uBlue);
+      vec3 colMid    = mix(vec3(0.49, 0.76, 0.13), vec3(0.14, 0.54, 0.94), uBlue);
+      vec3 colBright = mix(vec3(0.68, 0.89, 0.24), vec3(0.36, 0.80, 1.00), uBlue);
+      vec3 colRim    = mix(vec3(0.92, 1.00, 0.54), vec3(0.76, 0.96, 1.00), uBlue);
 
       float shade = clamp(ndl * 0.48 + fill * 0.12 + cavity * 0.56 - 0.19, 0.0, 1.0);
-      // Deep carved emerald-olive occlusion inside nostrils, eye sockets, snarl wrinkles & cheek seams (refined carved jade, never muddy black!)
+      // Deep carved emerald-olive / midnight-cobalt occlusion inside nostrils, eye sockets, snarl wrinkles & cheek seams
       float creaseSharp = smoothstep(0.0, 0.34, cavity) * 0.82 + 0.18 * smoothstep(0.02, 0.18, cavity);
       shade *= creaseSharp;
       if (vMat < 0.5) {
@@ -985,29 +1001,27 @@
       vec3 color = mix(colCrease, colShadow, smoothstep(0.02, 0.34, shade));
       color = mix(color, colMid, smoothstep(0.30, 0.66, shade));
       color = mix(color, colBright, smoothstep(0.64, 0.98, shade));
-      color += vec3(0.92, 1.00, 0.62) * spec * (1.0 - farT * 0.72) * (1.0 + nearT * 0.35);
+      color += mix(vec3(0.92, 1.00, 0.62), vec3(0.76, 0.96, 1.00), uBlue) * spec * (1.0 - farT * 0.72) * (1.0 + nearT * 0.35);
       color += colRim * (fresnel * (0.40 + 0.24 * cavity) * (1.0 - farT * 0.62) * (1.0 + nearT * 0.24));
-      color += vec3(0.86, 1.00, 0.36) * sssMouth * (1.0 - farT * 0.45);
-      color += vec3(0.62, 0.92, 0.20) * chiPulse * (1.0 - farT * 0.48);
+      color += mix(vec3(0.86, 1.00, 0.36), vec3(0.36, 0.86, 1.00), uBlue) * sssMouth * (1.0 - farT * 0.45);
+      color += mix(vec3(0.62, 0.92, 0.20), vec3(0.24, 0.72, 1.00), uBlue) * chiPulse * (1.0 - farT * 0.48);
 
       // Cheek-mane locks, crown horns, curved dorsal fins, wisdom beard & whiskers (MAT_CREST = 4.0)
-      // Keep the same rich carved jade family with a refined luminous edge toward tips (no neon yellow blowout!)
       if (vMat > 3.5 && vMat < 4.5) {
         float tip = clamp(vUv.x, 0.0, 1.0);
-        color = mix(color, vec3(0.80, 0.97, 0.38), tip * 0.24);
+        color = mix(color, mix(vec3(0.80, 0.97, 0.38), vec3(0.56, 0.90, 1.00), uBlue), tip * 0.24);
       }
 
-      // Carved Jade Fangs (MAT_TOOTH = 2.0): seamless sculpted jade blades backlit by the inner spirit mouth
+      // Carved Fangs (MAT_TOOTH = 2.0): seamless sculpted blades backlit by the inner spirit mouth
       if (vMat > 1.5 && vMat < 2.5) {
         float toothBacklight = exp(-mouthDist * 2.15) * 0.44;
         float edgeRim = pow(1.0 - ndv, 2.0) * 0.32;
-        color = mix(color, vec3(0.72, 0.95, 0.28), 0.22 + vUv.x * 0.18);
-        color += vec3(0.92, 1.00, 0.58) * (toothBacklight + edgeRim) * (1.0 - farT * 0.45);
+        color = mix(color, mix(vec3(0.72, 0.95, 0.28), vec3(0.46, 0.86, 1.00), uBlue), 0.22 + vUv.x * 0.18);
+        color += mix(vec3(0.92, 1.00, 0.58), vec3(0.78, 0.96, 1.00), uBlue) * (toothBacklight + edgeRim) * (1.0 - farT * 0.45);
       }
 
-      // Continuous cinematic atmospheric depth: recedes into cool shadowed emerald-abyss behind KPR,
-      // and brightens cleanly with crisp punch when surging close in front of KPR & the diamond!
-      vec3 abyssFog = vec3(0.014, 0.058, 0.026);
+      // Continuous cinematic atmospheric depth
+      vec3 abyssFog = mix(vec3(0.014, 0.058, 0.026), vec3(0.012, 0.036, 0.088), uBlue);
       color = mix(color, abyssFog, farT * 0.56);
       color *= (1.0 - farT * 0.34) * (1.0 + nearT * 0.14);
 
@@ -1015,7 +1029,8 @@
 
       float finalA = clamp(alpha * uAlpha, 0.0, 1.0);
       if (finalA < 0.01) discard;
-      gl_FragColor = vec4(min(color, vec3(0.94)) * finalA, finalA);
+      vec3 outCol = min(color, vec3(0.94)) + colRim * dissolveGlow;
+      gl_FragColor = vec4(outCol * finalA, finalA);
     }
   `;
 
@@ -1036,14 +1051,15 @@
     uniform sampler2D uTex;
     uniform sampler2D uAuraTex;
     uniform float uHasAura;
+    uniform float uBlue;
     void main() {
       vec4 c = texture2D(uTex, vUv);
       float lum = max(c.r, max(c.g, c.b));
       // Strong knee at > 0.82 catches MAT_FURNACE (eyes/mouth) + bright Fresnel rims; soft aura on body
       float hot = smoothstep(0.80, 0.99, lum);
       float aura = smoothstep(0.35, 0.85, lum) * 0.22;
-      vec3 emeraldTint = vec3(0.34, 0.86, 0.14) * lum;
-      vec3 hotTint = vec3(0.84, 1.0, 0.44);
+      vec3 emeraldTint = mix(vec3(0.34, 0.86, 0.14), vec3(0.16, 0.64, 1.00), uBlue) * lum;
+      vec3 hotTint = mix(vec3(0.84, 1.0, 0.44), vec3(0.72, 0.94, 1.00), uBlue);
       vec3 glow = mix(emeraldTint, hotTint, hot) * (aura + hot * 0.92);
       if (uHasAura > 0.5) {
         glow += texture2D(uAuraTex, vUv).rgb * 0.52;
@@ -1222,6 +1238,8 @@
       uClipSide: gl.getUniformLocation(progDragon, 'uClipSide'),
       uDepthCue: gl.getUniformLocation(progDragon, 'uDepthCue'),
       uHasDeriv: gl.getUniformLocation(progDragon, 'uHasDeriv'),
+      uBlue: gl.getUniformLocation(progDragon, 'uBlue'),
+      uDissolve: gl.getUniformLocation(progDragon, 'uDissolve'),
       uLogoTex: gl.getUniformLocation(progDragon, 'uLogoTex'),
       uLogoRect: gl.getUniformLocation(progDragon, 'uLogoRect'),
       uLogoOn: gl.getUniformLocation(progDragon, 'uLogoOn'),
@@ -1231,6 +1249,7 @@
       uTex: gl.getUniformLocation(progBright, 'uTex'),
       uAuraTex: gl.getUniformLocation(progBright, 'uAuraTex'),
       uHasAura: gl.getUniformLocation(progBright, 'uHasAura'),
+      uBlue: gl.getUniformLocation(progBright, 'uBlue'),
     };
     const uBlur = {
       aQuad: gl.getAttribLocation(progBlur, 'aQuad'),
@@ -1430,15 +1449,23 @@
     let debugOverride = null;
     let travelDist = 0;
     let lastHeadPos = null;
-    let lastEmberMs = 0;
     const headUpState = { x: 0, y: 1, z: 0, init: false, t: 0 };
-    const embers = [];
-    for (let i = 0; i < EMBER_COUNT; i++) {
-      embers.push({
-        x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0,
-        age: (i / EMBER_COUNT) * 1.6, life: 1.1 + (i % 7) * 0.16,
-        size: 0.04 + (i % 5) * 0.011, phase: i * 2.39996, active: false,
-      });
+    function createEmberPool() {
+      const list = [];
+      for (let i = 0; i < EMBER_COUNT; i++) {
+        list.push({
+          x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0,
+          age: (i / EMBER_COUNT) * 1.6, life: 1.1 + (i % 7) * 0.16,
+          size: 0.04 + (i % 5) * 0.011, phase: i * 2.39996, active: false,
+        });
+      }
+      return { list, lastMs: 0 };
+    }
+    const emberPools = [createEmberPool()];
+    function getEmberPool(slot) {
+      const idx = slot | 0;
+      if (!emberPools[idx]) emberPools[idx] = createEmberPool();
+      return emberPools[idx];
     }
 
     function recordTravel() {
@@ -2108,6 +2135,14 @@
           fz += gazeK;
           fl = Math.hypot(fx, fy, fz) || 1;
           fx /= fl; fy /= fl; fz /= fl;
+        } else if (debugOverride && debugOverride.headDir && i < 4) {
+          const hd = debugOverride.headDir;
+          const k = Math.pow(1 - i / 4, 1.35);
+          fx = lerp(fx, hd[0], k);
+          fy = lerp(fy, hd[1], k);
+          fz = lerp(fz, hd[2], k);
+          fl = Math.hypot(fx, fy, fz) || 1;
+          fx /= fl; fy /= fl; fz /= fl;
         }
 
         let ux, uy, uz;
@@ -2244,7 +2279,8 @@
       mouthWorldPos[2] = hz + (f0.uz * -0.03 + f0.fz * 0.44) * headScale;
 
       // --- A) Serpentine Body (smooth collar tuck -> muscular Eastern dragon neck & torso -> graceful whip tail) ---
-      const neckRadius = headScale * 0.34;
+      const bodyRadScale = debugOverride && debugOverride.bodyRadiusScale ? debugOverride.bodyRadiusScale : 1.0;
+      const neckRadius = headScale * 0.34 * bodyRadScale;
       for (let r = 0; r < BODY_RINGS; r++) {
         const u = r / (BODY_RINGS - 1);
         const fr = spineFrames[r];
@@ -2638,12 +2674,13 @@
       // --- E) Detached 3D World-Space Spirit Embers / Chi Motes ---
       // Physically shed off the dragon's mane, spine, and whip tail, then drift freely in 3D space
       // with gentle upward thermal buoyancy so the aura visibly lingers in the air behind the dragon!
-      const dtEm = lastEmberMs ? clamp((nowMs - lastEmberMs) * 0.001, 0, 0.05) : 0.016;
-      lastEmberMs = nowMs;
+      const pool = getEmberPool(debugOverride && debugOverride.slot ? debugOverride.slot : 0);
+      const dtEm = pool.lastMs ? clamp((nowMs - pool.lastMs) * 0.001, 0, 0.05) : 0.016;
+      pool.lastMs = nowMs;
       const emberScale = Math.min(headScale, 1.35);
 
       for (let i = 0; i < EMBER_COUNT; i++) {
-        const em = embers[i];
+        const em = pool.list[i];
         em.age += dtEm;
         if (!em.active || em.age >= em.life) {
           // Spawn continuously along the mane, body crest, and tail tip
@@ -2746,12 +2783,20 @@
       gl.uniform3fv(uDragon.uMouthPos, mouthWorldPos);
       gl.uniform1f(uDragon.uTime, nowMs * 0.001);
       gl.uniform1f(uDragon.uTravel, travelDist);
-      gl.uniform1f(uDragon.uAlpha, alpha);
-      gl.uniform1f(uDragon.uPower, power);
-      const depthCueOn = (!debugOverride && Math.abs(clipSide) > 0.5) ? depthCueNow : 0.0;
+      const alphaNow = debugOverride && debugOverride.alpha !== undefined ? debugOverride.alpha : alpha;
+      const powerNow = debugOverride && debugOverride.power !== undefined ? debugOverride.power : power;
+      const blueNow = debugOverride && debugOverride.blue !== undefined ? debugOverride.blue : 0.0;
+      const dissolveNow = debugOverride && debugOverride.dissolve !== undefined ? debugOverride.dissolve : 0.0;
+      gl.uniform1f(uDragon.uAlpha, alphaNow);
+      gl.uniform1f(uDragon.uPower, powerNow);
+      const depthCueOn = (!debugOverride && Math.abs(clipSide) > 0.5)
+        ? depthCueNow
+        : (debugOverride && debugOverride.depthCue ? debugOverride.depthCue : 0.0);
       gl.uniform1f(uDragon.uClipSide, clipSide);
       gl.uniform1f(uDragon.uDepthCue, depthCueOn);
       gl.uniform1f(uDragon.uHasDeriv, hasDeriv ? 1.0 : 0.0);
+      gl.uniform1f(uDragon.uBlue, blueNow);
+      gl.uniform1f(uDragon.uDissolve, dissolveNow);
       // Fallback exact-letter logo mask only when no dedicated mid canvas sits under .intro-mark--logo.
       const maskOn = !!useLogoMask && clipSide > 0.5 && logoTex && logoRectPx;
       gl.uniform1f(uDragon.uLogoOn, maskOn ? 1.0 : 0.0);
@@ -2817,6 +2862,7 @@
       gl.bindTexture(gl.TEXTURE_2D, sceneFbo.tex);
       gl.uniform1i(uBright.uTex, 0);
       gl.uniform1f(uBright.uHasAura, useAuraFbo ? 1.0 : 0.0);
+      gl.uniform1f(uBright.uBlue, blueNow);
       if (useAuraFbo) {
         gl.activeTexture(gl.TEXTURE1);
         gl.bindTexture(gl.TEXTURE_2D, auraFbo.tex);
@@ -2854,7 +2900,8 @@
       const farCue = (clipSide < -0.5) ? depthCueOn : 0.0;
       const dofR = isMobile ? 0.0 : (1.75 * farCue);
       gl.uniform2f(uBlit.uDofPx, dofR / fboW, dofR / fboH);
-      gl.uniform1f(uBlit.uBloomGain, lerp(isMobile ? 0.30 : 0.44, isMobile ? 0.18 : 0.25, farCue));
+      const bloomK = debugOverride && debugOverride.bloomScale !== undefined ? debugOverride.bloomScale : 1.0;
+      gl.uniform1f(uBlit.uBloomGain, lerp(isMobile ? 0.30 : 0.44, isMobile ? 0.18 : 0.25, farCue) * bloomK);
 
       const prevComp = targetCtx.globalCompositeOperation;
       if (isMobile) {
@@ -2921,7 +2968,10 @@
 
       buildDynamicGeometry(nowMs);
 
-      if (lunge || !backCtx || debugOverride) {
+      if (debugOverride && debugOverride.splitZ && backCtx) {
+        renderPassToTarget(backCtx, -1.0, nowMs, false);
+        renderPassToTarget(frontCtx, 1.0, nowMs, false);
+      } else if (lunge || !backCtx || debugOverride) {
         renderPassToTarget(frontCtx, 0.0, nowMs, false);
       } else if (pass && pass.front) {
         // Slash 2's pass draws over everything, KPR included. (Slash 1's is layered like the
@@ -3088,9 +3138,11 @@
         growNow = 1;
         travelDist = 0;
         lastHeadPos = null;
-        lastEmberMs = 0;
         headUpState.init = false;
-        for (let i = 0; i < embers.length; i++) embers[i].active = false;
+        for (let p = 0; p < emberPools.length; p++) {
+          emberPools[p].lastMs = 0;
+          for (let i = 0; i < emberPools[p].list.length; i++) emberPools[p].list[i].active = false;
+        }
         randomStart();
       },
       update: updateState,

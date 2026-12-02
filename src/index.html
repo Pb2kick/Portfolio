@@ -55,15 +55,16 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Titillium+Web:wght@300;400;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="styles.css?v=17">
+    <link rel="stylesheet" href="styles.css?v=20">
     <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/ScrollTrigger.min.js" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/SplitText.min.js" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/Flip.min.js" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/ScrambleTextPlugin.min.js" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/lenis@1.1.13/dist/lenis.min.js" defer></script>
-    <script src="dragon3d.js?v=25" defer></script>
-    <script src="script.js?v=25" defer></script>
+    <script src="dragon3d.js?v=28" defer></script>
+    <script src="contact-dragons.js?v=8" defer></script>
+    <script src="script.js?v=27" defer></script>
     <script src="motion.js?v=3" defer></script>
   </head>
   <body id="top">
@@ -1233,8 +1234,9 @@
         </div>
       </div>
 
-      <!-- Contact: Dual-Channel Engagement Console (Internship / OJT × Freelance) -->
+      <!-- Contact: Dual-Channel Engagement Console (Internship / OJT × Freelance) with Full-Section 3D Shimada Dragon Face-Off -->
       <section id="contact" class="cta band-dark" aria-labelledby="cta-title" data-cta-console data-cta-mode="internship">
+        <canvas class="cta-dragon-layer cta-dragon-layer--back" data-cta-dragon-back aria-hidden="true"></canvas>
         <div class="wrap">
           <div class="cta-top">
             <div class="cta-channels" role="group" aria-label="Engagement availability">
@@ -1299,8 +1301,7 @@
               </div>
             </div>
 
-            <!-- Dual-channel chamfered spec console: switches smoothly between OJT placement details
-                 (Genji Green) and Freelance project specs + brief launcher (Hanzo Blue). -->
+            <!-- Dual-channel chamfered spec console on Hanzo's sapphire right flank -->
             <aside class="cta-ojt cta-console" aria-label="Engagement details" data-cta-panel-box>
               <div class="cta-beam" aria-hidden="true" data-cta-beam></div>
               <div class="cta-tabs" role="tablist" aria-label="Engagement track" data-cta-tabs>
@@ -1353,6 +1354,7 @@
             </aside>
           </div>
         </div>
+        <canvas class="cta-dragon-layer cta-dragon-layer--front" data-cta-dragon-front aria-hidden="true"></canvas>
       </section>
     </main>
 
