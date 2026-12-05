@@ -8,8 +8,9 @@
 //       directly at the OJT contents.
 //     - Freelance tab        -> Hanzo's Dragonstrike Sapphire Dragon on the RIGHT half, coiling
 //       majestically over the roof, behind the right flank, and beneath .cta-console facing LEFT.
-// • Pure, continuous cursor-following gaze (zero abrupt button-hover snapping), subtle ambient chi
-//   pulses & border rim-kisses, plus a dramatic spirit-ember summon swap when switching OJT <-> Freelance.
+// • Coupled angular-space critically-damped springs + 3D Hermite cervical neck pivot for liquid-smooth,
+//   jerk-free full-range head & neck cursor tracking (zero button-hover reactions), subtle ambient chi
+//   pulses & border rim-kisses, plus a dramatic spirit-fire summon swap when switching OJT <-> Freelance.
 window.createContactDragons = function createContactDragons(section, initialMode) {
   const backCanvas = section ? section.querySelector('[data-cta-dragon-back]') : null;
   const frontCanvas = section ? section.querySelector('[data-cta-dragon-front]') : null;
@@ -54,11 +55,15 @@ window.createContactDragons = function createContactDragons(section, initialMode
   let swapAlpha = reduceMotion ? 1.0 : 0.0;
   let pulseBoost = 0;
   let nodVel = 0, nodPos = 0;
-  // Two-stage organic cursor tracking: head leads responsively, neck/upper coil follows through!
+  // Coupled angular-space critically-damped gaze + cervical neck springs (100% C-infinity smooth, zero jerks!)
   let ptrPxX = 0, ptrPxY = 0, ptrInside = false, ptrInit = false;
-  let gazeHeadX = 0, gazeHeadY = 0;
-  let gazeNeckX = 0, gazeNeckY = 0;
   let cursorWeight = 0;
+  let gazeInit = false;
+  let headYaw = -1.06, headYawVel = 0;
+  let headPitch = -0.18, headPitchVel = 0;
+  let neckYaw = -1.06, neckYawVel = 0;
+  let neckPitch = -0.18, neckPitchVel = 0;
+  let lastDebugSnapshot = null;
   let inView = false, raf = 0, lastMs = 0;
   let dragon3d = null;
 
@@ -149,7 +154,6 @@ window.createContactDragons = function createContactDragons(section, initialMode
 
   function buildArcSpline(ctrl) {
     const n = ctrl.length - 1;
-    // Extrapolated phantom endpoints keep start/end tangents crisp with zero end-flattening
     const pStart = {
       x: 2 * ctrl[0].x - ctrl[1].x,
       y: 2 * ctrl[0].y - ctrl[1].y,
@@ -200,77 +204,129 @@ window.createContactDragons = function createContactDragons(section, initialMode
   }
 
   // =========================================================================
-  // FULL-RANGE ARTICULATED HEAD + CERVICAL S-NECK IK RIG
-  // Removes all hard neck limits: as your cursor sweeps anywhere across the
-  // entire viewport (left, right, top, bottom), the head leads smoothly while
-  // the upper neck (P1) and crest (P2) organically S-flex and advance in Z so
-  // the dragon can turn all the way around without ever kinking or clipping!
+  // COUPLED ANGULAR-SPACE SPRING + 3D HERMITE CERVICAL S-NECK RIG
+  // Guarantees 100% C-infinity smooth head turning & neck articulation across
+  // the entire cursor sweep (zero crossover kinks, zero threshold jerks!).
   // =========================================================================
-  function computeArticulatedRig(baseHeadX, baseHeadY, baseDir, scaleK, opts) {
-    const neckSide = opts.neckSide || 1; // +1: neck arrives from right; -1: neck arrives from left
-    const reachScale = opts.reachScale !== undefined ? opts.reachScale : 1.0;
-    const zFocus = (opts.zFocus || 285) * scaleK;
-
-    let gx = baseDir[0];
-    let gy = baseDir[1] - nodPos * 0.08;
-    let gz = baseDir[2];
-    let p0dx = 0, p0dy = 0, p0dz = 0;
-    let p1dx = 0, p1dy = 0, p1dz = 0;
-    let p2dx = 0, p2dy = 0, p2dz = 0;
-    let rollX = 0;
-
-    if (cursorWeight > 0.002) {
-      // 1) Head leads smoothly toward cursor (full 360° viewport reach, zero hard X wall!)
-      const dxH = gazeHeadX - baseHeadX;
-      const dyH = baseHeadY - gazeHeadY; // screen Y down -> world Y up
-      const lenH = Math.hypot(dxH, dyH, zFocus) || 1;
-      const tx = dxH / lenH;
-      const ty = dyH / lenH;
-      const tz = zFocus / lenH;
-
-      gx = lerp(baseDir[0], tx, 0.95 * cursorWeight);
-      gy = clamp(lerp(baseDir[1], ty, 0.92 * cursorWeight) - nodPos * 0.08, -0.78, 0.78);
-      gz = lerp(baseDir[2], Math.max(0.24, tz), 0.74 * cursorWeight);
-
-      // 2) Muscular neck & upper coil follow through slightly behind the head
-      const dxN = gazeNeckX - baseHeadX;
-      const dyN = baseHeadY - gazeNeckY;
-      const lenN = Math.hypot(dxN, dyN, zFocus) || 1;
-      const nx = (dxN / lenN) * cursorWeight;
-      const ny = (dyN / lenN) * cursorWeight;
-
-      // Smooth 0..1 curve when the dragon turns back toward the side its neck arrives from
-      const lookBack = smoothstep(-0.22, 0.78, nx * neckSide);
-      const lookFwd = smoothstep(0.12, 0.85, -nx * neckSide);
-      const centerProx = (1 - Math.min(1, Math.abs(nx))) * cursorWeight;
-
-      // Head (P0): leans curiously toward cursor & glides forward in Z during cross-body turns
-      p0dx = (nx * 44 - lookFwd * neckSide * 10) * scaleK * reachScale;
-      p0dy = -ny * 36 * scaleK * reachScale;
-      p0dz = (lookBack * (opts.headZBoost || 0.54) + centerProx * 0.16) * reachScale;
-
-      // Upper neck (P1): smoothly S-flexes behind & above P0 so cervical tangent rotates WITH the head!
-      const p1BackShiftX = opts.p1BackX !== undefined ? opts.p1BackX : 114;
-      const p1BackShiftY = opts.p1BackY !== undefined ? opts.p1BackY : 40;
-      const p1BackShiftZ = opts.p1BackZ !== undefined ? opts.p1BackZ : 0.34;
-      p1dx = (-neckSide * lookBack * p1BackShiftX + nx * 16) * scaleK * reachScale;
-      p1dy = (-ny * 18 - lookBack * p1BackShiftY) * scaleK * reachScale;
-      p1dz = -lookBack * p1BackShiftZ * reachScale;
-
-      // Upper crest (P2): gentle serpentine torso weight-shift for living follow-through
-      p2dx = (-neckSide * lookBack * (opts.p2BackX !== undefined ? opts.p2BackX : 32) + nx * 16) * scaleK * reachScale;
-      p2dy = (-ny * 14 - lookBack * (opts.p2BackY !== undefined ? opts.p2BackY : 12)) * scaleK * reachScale;
-      p2dz = -lookBack * (opts.p2BackZ !== undefined ? opts.p2BackZ : 0.12) * reachScale;
-
-      // Subtle predatory head-tilt roll on diagonal tracking
-      rollX = clamp(-nx * ny * 0.28 - lookBack * neckSide * 0.08, -0.24, 0.24);
+  function getBaseHeadAnchor(track) {
+    const isBlue = track === 'freelance';
+    if (isStacked) {
+      const scaleK = clamp(W / 400, 0.72, 1.04);
+      if (!isBlue) {
+        return {
+          headX: clamp(ui.box.l + ui.box.w * 0.34, 108, W * 0.44),
+          headY: ui.box.t - 34,
+          restYaw: 1.02,
+          restPitch: -0.18,
+          scaleK,
+          zFocus: 300 * scaleK,
+        };
+      }
+      return {
+        headX: clamp(ui.box.l + ui.box.w * 0.66, W * 0.56, W - 104),
+        headY: ui.box.t - 34,
+        restYaw: -1.02,
+        restPitch: -0.18,
+        scaleK,
+        zFocus: 300 * scaleK,
+      };
     }
+
+    const scaleK = clamp(Math.min(W / 1400, H / 660), 0.78, 1.12);
+    if (!isBlue) {
+      const gap = Math.max(180, ui.box.l - ui.copy.r);
+      const loopRightX = Math.min(ui.box.l - 50 * scaleK, ui.copy.r + Math.max(255 * scaleK, gap * 0.78));
+      const headX = clamp(ui.copy.r + Math.max(132 * scaleK, gap * 0.48), ui.copy.r + 112 * scaleK, loopRightX - 92 * scaleK);
+      const headY = ui.copy.t + 14 * scaleK;
+      return {
+        headX,
+        headY,
+        restYaw: -1.06,
+        restPitch: -0.18,
+        scaleK,
+        zFocus: 500 * scaleK,
+        gap,
+        loopRightX,
+      };
+    }
+
+    return {
+      headX: ui.box.l - 84 * scaleK,
+      headY: ui.box.t + 84 * scaleK,
+      restYaw: -1.07,
+      restPitch: -0.08,
+      scaleK,
+      zFocus: 500 * scaleK,
+    };
+  }
+
+  // Exact analytical critically-damped spring (zeta = 1.0) with C-infinity soft slew cap:
+  // unconditionally stable at any framerate, zero overshoot, zero sudden whip across center!
+  function stepSpring(pos, vel, target, omega, dt, maxSpeed) {
+    const delta = pos - target;
+    const exp = Math.exp(-omega * dt);
+    const nextPos = target + (delta + (vel + omega * delta) * dt) * exp;
+    let nextVel = (vel - (vel + omega * delta) * omega * dt) * exp;
+    if (maxSpeed > 0) {
+      nextVel = maxSpeed * Math.tanh(nextVel / maxSpeed);
+      const maxStep = maxSpeed * dt;
+      const step = nextPos - pos;
+      const smoothStep = maxStep * Math.tanh(step / Math.max(1e-5, maxStep));
+      return [pos + smoothStep, nextVel];
+    }
+    return [nextPos, nextVel];
+  }
+
+  function computeArticulatedRig(baseHeadX, baseHeadY, scaleK, opts) {
+    const neckSide = opts.neckSide || 1;
+    const reachXY = (opts.reachXY !== undefined ? opts.reachXY : 26) * scaleK;
+    const neckLenXY = (opts.neckLenXY !== undefined ? opts.neckLenXY : 86) * scaleK;
+    const neckLenYScale = opts.neckLenYScale !== undefined ? opts.neckLenYScale : 0.56;
+    const neckArchY = (opts.neckArchY !== undefined ? opts.neckArchY : 32) * scaleK;
+    const neckLiftBias = (opts.neckLiftBias !== undefined ? opts.neckLiftBias : 14) * scaleK;
+    const neckLenZ = opts.neckLenZ !== undefined ? opts.neckLenZ : 0.48;
+    const baseHeadZ = opts.baseHeadZ !== undefined ? opts.baseHeadZ : 1.14;
+    const p2SwingX = (opts.p2SwingX !== undefined ? opts.p2SwingX : 28) * scaleK;
+    const p2SwingY = (opts.p2SwingY !== undefined ? opts.p2SwingY : 12) * scaleK;
+
+    // Head 3D unit look direction from smoothly spring-damped (headYaw, headPitch)
+    const hp = clamp(headPitch - nodPos * 0.08, -0.78, 0.78);
+    const chp = Math.cos(hp);
+    const gx = Math.sin(headYaw) * chp;
+    const gy = Math.sin(hp);
+    const gz = Math.cos(headYaw) * chp;
+
+    // Cervical neck 3D unit direction (tightly coupled to headYaw/headPitch!)
+    const cnp = Math.cos(neckPitch);
+    const nx = Math.sin(neckYaw) * cnp;
+    const ny = Math.sin(neckPitch);
+    const nz = Math.cos(neckYaw) * cnp;
+
+    // P0 (skull base): gentle reach along +neckDir with C-infinity smooth Z clearance
+    const p0x = baseHeadX + nx * reachXY;
+    const p0y = baseHeadY - ny * reachXY;
+    const p0z = baseHeadZ + nz * 0.22 + nx * neckSide * 0.14;
+
+    // P1 (upper cervical spine): true 3D Hermite arc directly behind the skull along -neckDir!
+    // Maintains constant anatomical neck length and smooth tangent continuity at every single yaw/pitch.
+    const p1x = p0x - nx * neckLenXY;
+    const p1y = p0y + ny * (neckLenXY * neckLenYScale) - neckArchY - nx * neckSide * neckLiftBias;
+    const p1z = p0z - nz * neckLenZ;
+
+    // P2 (shoulder/upper arch): subtle complementary sway so the S-coil opens naturally during full turns
+    const p2dx = -nx * p2SwingX;
+    const p2dy = -ny * p2SwingY;
+    const p2dz = -nx * neckSide * 0.08;
+
+    // Organic, trigonometric banking roll into head turns (zero hard discontinuities)
+    const leadDiff = Math.sin(headYaw - neckYaw);
+    const rollX = clamp(-nx * ny * 0.24 - leadDiff * 0.16, -0.22, 0.22);
 
     return {
       headDir: [gx, gy, gz],
       up: [rollX, 1.0, 0.12],
-      p0: { x: p0dx, y: p0dy, z: p0dz },
-      p1: { x: p1dx, y: p1dy, z: p1dz },
+      p0: { x: p0x, y: p0y, z: p0z },
+      p1: { x: p1x, y: p1y, z: p1z },
       p2: { x: p2dx, y: p2dy, z: p2dz },
     };
   }
@@ -278,21 +334,20 @@ window.createContactDragons = function createContactDragons(section, initialMode
   function ensureDragon3D() {
     if (dragon3d || !window.createSpiritDragon3D) return dragon3d;
     dragon3d = window.createSpiritDragon3D();
-    if (dragon3d) dragon3d.resize(W, H, dpr);
+    if (dragon3d) {
+      dragon3d.resize(W, H, dpr);
+      window.__contactDragonEngine = 'dragon3d';
+    }
     return dragon3d;
   }
 
   // =========================================================================
   // GRACEFUL SERPENTINE POSES (JAPANESE UNRYŪ-ZU CALLIGRAPHY + KEN'S SKETCH)
-  // • Genji (OJT, LEFT half): enters softly from top-left, glides down the
-  //   left margin, scoops around the lower-left above the role tags, rises
-  //   across the background into a sweeping top-center crown arch, and curls
-  //   gracefully inward to gaze down-left directly at the OJT contents!
-  // • Hanzo (Freelance, RIGHT half): coils gracefully over the roof, down the
-  //   right flank, behind & beneath .cta-console, gazing left!
   // =========================================================================
   function getDragonConfig(track, tSec) {
     const isBlue = track === 'freelance';
+    const anchor = getBaseHeadAnchor(track);
+    const scaleK = anchor.scaleK;
     const breathe = Math.sin(tSec * 1.45);
     const sway = Math.sin(tSec * 0.88 + 0.5);
     const wave = Math.sin(tSec * 1.72);
@@ -302,13 +357,11 @@ window.createContactDragons = function createContactDragons(section, initialMode
 
     // --- MOBILE / TABLET STACKED LAYOUT (<= 1023px) ---
     if (isStacked) {
-      const scaleK = clamp(W / 400, 0.72, 1.04);
       if (!isBlue) {
-        // Genji (OJT) — sleek left-to-right crown above .cta-console gazing down-right at the OJT card
-        const headX = clamp(ui.box.l + ui.box.w * 0.34, 108, W * 0.44);
-        const headY = ui.box.t - 34 + breathe * 2.8 + nod + driftIn;
-        const rig = computeArticulatedRig(headX, headY, [0.84, -0.18, 0.51], scaleK, {
-          neckSide: -1, reachScale: 0.48, zFocus: 220, p1BackX: 64, p1BackY: 22, p1BackZ: 0.24, p2BackX: 14, p2BackY: 8, p2BackZ: 0.08,
+        const headX = anchor.headX;
+        const headY = anchor.headY + breathe * 2.8 + nod + driftIn;
+        const rig = computeArticulatedRig(headX, headY, scaleK, {
+          neckSide: -1, reachXY: 14, neckLenXY: 46, neckArchY: 16, neckLiftBias: 6, neckLenZ: 0.32, baseHeadZ: 0.90, p2SwingX: 12, p2SwingY: 6,
         });
         return {
           isBlue: false,
@@ -320,8 +373,8 @@ window.createContactDragons = function createContactDragons(section, initialMode
           headDir: rig.headDir,
           up: rig.up,
           spine: [
-            { x: headX + rig.p0.x, y: headY + rig.p0.y, z: 0.90 + rig.p0.z },
-            { x: Math.max(16, ui.box.l - 4) + rig.p1.x, y: headY - 18 + breathe * 3.2 + rig.p1.y, z: 0.38 + rig.p1.z },
+            { x: rig.p0.x, y: rig.p0.y, z: rig.p0.z },
+            { x: rig.p1.x, y: rig.p1.y + breathe * 3.2, z: rig.p1.z },
             { x: Math.max(10, ui.box.l - 10) + rig.p2.x, y: ui.box.t + ui.box.h * 0.34 + sway * 4.5 + rig.p2.y, z: -0.95 + rig.p2.z },
             { x: ui.box.l + ui.box.w * 0.22, y: ui.box.t + ui.box.h * 0.74 + breathe * 4, z: -1.35 },
             { x: ui.box.l + ui.box.w * 0.38, y: ui.box.b + 15 + sway * 4, z: -0.75 },
@@ -336,11 +389,10 @@ window.createContactDragons = function createContactDragons(section, initialMode
           ],
         };
       }
-      // Hanzo (Freelance) — sleek right-to-left regal crown above .cta-console gazing down-left
-      const headX = clamp(ui.box.l + ui.box.w * 0.66, W * 0.56, W - 104);
-      const headY = ui.box.t - 34 + breathe * 2.8 + nod + driftIn;
-      const rig = computeArticulatedRig(headX, headY, [-0.84, -0.18, 0.51], scaleK, {
-        neckSide: 1, reachScale: 0.48, zFocus: 220, p1BackX: 64, p1BackY: 22, p1BackZ: 0.24, p2BackX: 14, p2BackY: 8, p2BackZ: 0.08,
+      const headX = anchor.headX;
+      const headY = anchor.headY + breathe * 2.8 + nod + driftIn;
+      const rig = computeArticulatedRig(headX, headY, scaleK, {
+        neckSide: 1, reachXY: 14, neckLenXY: 46, neckArchY: 16, neckLiftBias: 6, neckLenZ: 0.32, baseHeadZ: 0.90, p2SwingX: 12, p2SwingY: 6,
       });
       return {
         isBlue: true,
@@ -352,8 +404,8 @@ window.createContactDragons = function createContactDragons(section, initialMode
         headDir: rig.headDir,
         up: rig.up,
         spine: [
-          { x: headX + rig.p0.x, y: headY + rig.p0.y, z: 0.90 + rig.p0.z },
-          { x: Math.min(W - 16, ui.box.r + 4) + rig.p1.x, y: headY - 18 + breathe * 3.2 + rig.p1.y, z: 0.38 + rig.p1.z },
+          { x: rig.p0.x, y: rig.p0.y, z: rig.p0.z },
+          { x: rig.p1.x, y: rig.p1.y + breathe * 3.2, z: rig.p1.z },
           { x: Math.min(W - 10, ui.box.r + 10) + rig.p2.x, y: ui.box.t + ui.box.h * 0.34 + sway * 4.5 + rig.p2.y, z: -0.95 + rig.p2.z },
           { x: ui.box.l + ui.box.w * 0.78, y: ui.box.t + ui.box.h * 0.74 + breathe * 4, z: -1.35 },
           { x: ui.box.l + ui.box.w * 0.62, y: ui.box.b + 15 + sway * 4, z: -0.75 },
@@ -370,40 +422,29 @@ window.createContactDragons = function createContactDragons(section, initialMode
     }
 
     // --- DESKTOP GRACEFUL POSES ---
-    const scaleK = clamp(Math.min(W / 1400, H / 660), 0.78, 1.12);
-
     if (!isBlue) {
-      // =========================================================================
-      // GENJI'S EMERALD DRAGON (OJT TAB — LEFT/CENTER SKY CROWN LOOKING AT OJT!)
-      // Liquid-smooth Unryū-zu scroll curve following Ken's sketch with ZERO forced bends:
-      //   Top-left whip tail -> sweeps gently down the left edge -> wide silky U-scoop
-      //   above the role tags -> glides diagonally up-right behind the headline -> soars into
-      //   a grand overhead crown arch across the open center sky -> curls smoothly down-inward
-      //   with his carved-jade head centered in the open gap + full-range articulated S-neck!
-      // =========================================================================
-      const gap = Math.max(180, ui.box.l - ui.copy.r);
-      const loopRightX = Math.min(ui.box.l - 50 * scaleK, ui.copy.r + Math.max(255 * scaleK, gap * 0.78));
-      const headX = clamp(ui.copy.r + Math.max(132 * scaleK, gap * 0.48), ui.copy.r + 112 * scaleK, loopRightX - 92 * scaleK) - driftIn;
-      const headY = ui.copy.t + 14 * scaleK + breathe * 4.2 + nod;
+      const gap = anchor.gap;
+      const loopRightX = anchor.loopRightX;
+      const headX = anchor.headX - driftIn;
+      const headY = anchor.headY + breathe * 4.2 + nod;
       const archTopY = Math.max(40, ui.ojtPill.t - 12 * scaleK);
       const scoopY = lerp(ui.copy.b, ui.tags.t, 0.66);
 
-      const rig = computeArticulatedRig(headX, headY, [-0.86, -0.18, 0.48], scaleK, {
+      const rig = computeArticulatedRig(headX, headY, scaleK, {
         neckSide: 1,
-        zFocus: 285,
-        headZBoost: 0.56,
-        p1BackX: 118,
-        p1BackY: 42,
-        p1BackZ: 0.36,
-        p2BackX: 34,
-        p2BackY: 14,
-        p2BackZ: 0.12,
+        reachXY: 26,
+        neckLenXY: 84,
+        neckLenYScale: 0.55,
+        neckArchY: 30,
+        neckLiftBias: 14,
+        neckLenZ: 0.48,
+        baseHeadZ: 1.14,
+        p2SwingX: 28,
+        p2SwingY: 12,
       });
 
       return {
         isBlue: false,
-        // Single-pass unbroken 3D on backCanvas: zero z=0 clip seam anywhere on the sweeping crown,
-        // while 100% of left-side typography, [COPY], and role tags stay razor-crisp on top!
         splitZ: false,
         scaleK,
         headScale: 0.66 * scaleK,
@@ -412,25 +453,15 @@ window.createContactDragons = function createContactDragons(section, initialMode
         headDir: rig.headDir,
         up: rig.up,
         spine: [
-          // 0: Carved-jade head centered in the open dark gap right of [COPY], with full-range cursor reach!
-          { x: headX + rig.p0.x, y: headY + rig.p0.y, z: 1.08 + rig.p0.z },
-          // 1: Articulated swan-neck S-flexing smoothly behind the skull to align cervical tangent!
-          { x: lerp(headX, loopRightX, 0.72) + sway * 5 + rig.p1.x, y: headY - 22 * scaleK + breathe * 4.4 + rig.p1.y, z: 0.56 + rig.p1.z },
-          // 2: Wide silky right crest of the aerial loop with gentle torso follow-through
-          { x: loopRightX + sway * 6 + rig.p2.x, y: lerp(archTopY, headY, 0.44) + breathe * 4.4 + rig.p2.y, z: 0.08 + rig.p2.z },
-          // 3: Grand top-center crown arch soaring cleanly across the upper sky
+          { x: rig.p0.x, y: rig.p0.y, z: rig.p0.z },
+          { x: rig.p1.x + sway * 4, y: rig.p1.y + breathe * 4.2, z: rig.p1.z },
+          { x: loopRightX + sway * 6 + rig.p2.x, y: lerp(archTopY, headY, 0.44) + breathe * 4.4 + rig.p2.y, z: 0.10 + rig.p2.z },
           { x: lerp(ui.main.l + ui.main.w * 0.80, loopRightX, 0.52) + sway * 7 + rig.p2.x * 0.35, y: archTopY + breathe * 3.8 + rig.p2.y * 0.25, z: -0.45 },
-          // 4: Graceful upper-mid curve descending smoothly behind "INTERN?"
           { x: lerp(ui.main.l + ui.main.w * 0.56, loopRightX, 0.22) + sway * 6, y: ui.main.t + 26 * scaleK + breathe * 4.0, z: -0.88 },
-          // 5: Liquid diagonal sweep gliding behind email & description
           { x: ui.main.l + ui.main.w * 0.32 + sway * 6, y: lerp(ui.copy.t, scoopY, 0.52) + breathe * 4.0, z: -1.04 },
-          // 6: Wide silky bottom-left U-belly curving cleanly beneath the description above the role tags
           { x: ui.main.l + ui.main.w * 0.08 + sway * 7, y: scoopY + breathe * 3.6, z: -0.72 },
-          // 7: Soft outer-left turn rising past the left margin of email & headline
           { x: Math.max(22, ui.main.l - 22 * scaleK) + sway * 6, y: lerp(ui.copy.t, scoopY, 0.24) + breathe * 4.0, z: -0.96 },
-          // 8: Flowing smoothly up behind "LOOKING" & "INTERNSHIPS · 500H OJT" pill
           { x: Math.max(18, ui.main.l - 6 * scaleK) + wave * 6, y: lerp(ui.ojtPill.t, ui.main.t, 0.46) + sway * 4.2, z: -1.30 },
-          // 9: Tapered emerald whip tail gliding off the top-left corner!
           { x: -32 + wave * 8, y: -24 + sway * 6, z: -1.66 },
         ],
         mists: [
@@ -445,60 +476,41 @@ window.createContactDragons = function createContactDragons(section, initialMode
       };
     }
 
-    // =========================================================================
-    // HANZO'S IMPERIAL SAPPHIRE DRAGON (FREELANCE TAB — RIGHT HALF ONLY)
-    // Silky, sweeping regal coil wrapping around `.cta-console`:
-    //   • Perched nobly left of upper `.cta-console` with full-range articulated S-neck!
-    //   • Arches grandly OVER the roof of `.cta-console` (frontCanvas, clear of tab labels!),
-    //     dives cleanly BEHIND the upper-right console wall (seam 100% hidden inside box!),
-    //     sweeps smoothly around the right margin, weaves behind the console, emerges beside
-    //     [DRAFT PROJECT BRIEF ↗], and cradles beneath the bottom rail with a sweeping whip tail!
-    // =========================================================================
-    const headX = ui.box.l - 84 * scaleK + driftIn;
-    const headY = ui.box.t + 84 * scaleK + breathe * 4.5 + nod;
+    const headX = anchor.headX + driftIn;
+    const headY = anchor.headY + breathe * 4.5 + nod;
 
-    const rig = computeArticulatedRig(headX, headY, [-0.87, -0.08, 0.48], scaleK, {
+    const rig = computeArticulatedRig(headX, headY, scaleK, {
       neckSide: 1,
-      zFocus: 285,
-      headZBoost: 0.48,
-      p1BackX: 84,
-      p1BackY: 16,
-      // Keep P1.z >= +0.34 and P2.z >= +0.22 so Hanzo's z=0 split stays 100% hidden inside .cta-console!
-      p1BackZ: 0.28,
-      p2BackX: 24,
-      p2BackY: 8,
-      p2BackZ: 0.10,
+      reachXY: 24,
+      neckLenXY: 72,
+      neckLenYScale: 0.52,
+      neckArchY: 34,
+      neckLiftBias: 8,
+      neckLenZ: 0.42,
+      baseHeadZ: 1.14,
+      p2SwingX: 24,
+      p2SwingY: 10,
     });
 
     return {
       isBlue: true,
-      // True front/back wrapping around `.cta-console` — with the ONLY z=0 crossing tucked
-      // strictly behind the console's solid dark top-right corner (0 visible seam in open air!)
       splitZ: true,
       scaleK,
       headScale: 0.70 * scaleK,
       bodyRadiusScale: 1.42,
-      bodyLen: 11.8,
+      bodyLen: 12.2,
       headDir: rig.headDir,
       up: rig.up,
       spine: [
-        // 0: Carved-sapphire head poised left of upper .cta-console, full-range cursor tracking!
-        { x: headX + rig.p0.x, y: headY + rig.p0.y, z: 1.05 + rig.p0.z },
-        // 1: Articulated swan-neck sweeping UP-RIGHT cleanly above top-left corner of .cta-console
-        { x: ui.box.l - 12 * scaleK + sway * 5 + rig.p1.x, y: Math.min(ui.box.t - 34 * scaleK, ui.box.t - 54 * scaleK + breathe * 4.8 + rig.p1.y), z: 0.62 + rig.p1.z },
-        // 2: Sweeping regal arch soaring cleanly ABOVE .cta-console's roof (zero overlap on tabs!)
-        { x: ui.box.l + ui.box.w * 0.50 + sway * 7 + rig.p2.x, y: Math.min(ui.box.t - 36 * scaleK, Math.max(20, ui.box.t - 64 * scaleK) + breathe * 4.5 + rig.p2.y), z: 0.32 + rig.p2.z },
-        // 3: Dives cleanly BEHIND the upper-right console wall (z crosses 0 right inside the solid box!)
+        { x: rig.p0.x, y: rig.p0.y, z: rig.p0.z },
+        { x: rig.p1.x + sway * 3, y: rig.p1.y + breathe * 4.2, z: rig.p1.z },
+        { x: ui.box.l - 6 * scaleK + sway * 5 + rig.p2.x, y: ui.box.t - 52 * scaleK + breathe * 4.6 + rig.p2.y * 0.6, z: 0.56 + rig.p2.z * 0.4 },
+        { x: ui.box.l + ui.box.w * 0.52 + sway * 7 + rig.p2.x * 0.45, y: Math.max(20, ui.box.t - 64 * scaleK) + breathe * 4.5 + rig.p2.y * 0.35, z: 0.34 },
         { x: ui.box.r - 12, y: ui.box.t + 44 * scaleK + sway * 5, z: -0.68 },
-        // 4: Sweeps majestically down outside the far-right outer edge of .cta-console!
         { x: Math.min(W - 18, ui.box.r + 38 * scaleK) + sway * 7, y: ui.box.t + ui.box.h * 0.36 + breathe * 4.5, z: -1.15 },
-        // 5: Glides smoothly behind the middle-lower section of .cta-console
         { x: ui.box.l + ui.box.w * 0.42 + sway * 8, y: ui.box.t + ui.box.h * 0.62 + breathe * 4.0, z: -1.48 },
-        // 6: Emerges smoothly from behind the lower-left edge right beside [DRAFT PROJECT BRIEF ↗]!
         { x: ui.box.l - 66 * scaleK + sway * 6, y: ui.brief.t + 26 + breathe * 3.5, z: -0.52 },
-        // 7: Sweeps gracefully along the floor directly beneath .cta-console!
         { x: ui.box.l + ui.box.w * 0.56 + wave * 7, y: Math.min(H - 18, ui.box.b + 30) + sway * 4.5, z: -0.45 },
-        // 8: Luminous Dragonstrike whip tail curling up outside the bottom-right corner!
         { x: Math.min(W - 18, ui.box.r + 34 * scaleK) + wave * 10, y: ui.box.b - 78 + sway * 6.5, z: -0.35 },
       ],
       mists: [
@@ -616,6 +628,19 @@ window.createContactDragons = function createContactDragons(section, initialMode
     if (alphaVis < 0.01) return;
 
     const sampleArc = buildArcSpline(cfg.spine);
+    lastDebugSnapshot = {
+      engine: 'dragon3d',
+      track: activeTrack,
+      headYaw,
+      neckYaw,
+      headPitch,
+      neckPitch,
+      cursorWeight,
+      headDir: cfg.headDir.slice(),
+      p0: { ...cfg.spine[0] },
+      p1: { ...cfg.spine[1] },
+      p2: { ...cfg.spine[2] },
+    };
 
     // 1) Soft Unryū spirit mist behind the dragon's path (billows cleanly as spirit fire materializes!)
     drawSpiritMist(bctx, cfg, tSec, alphaVis * (1.0 - dissolveAmt * 0.55));
@@ -669,17 +694,36 @@ window.createContactDragons = function createContactDragons(section, initialMode
   }
 
   function update(dt) {
-    // Two-stage follow-through: head leads responsively, neck & upper crest glide smoothly behind!
-    const headK = 1 - Math.exp(-dt * 6.8);
-    const neckK = 1 - Math.exp(-dt * 3.1);
-    const weightK = 1 - Math.exp(-dt * (ptrInside ? 4.8 : 2.0));
-    cursorWeight += ((ptrInside ? 1 : 0) - cursorWeight) * weightK;
-    if (ptrInit) {
-      gazeHeadX += (ptrPxX - gazeHeadX) * headK;
-      gazeHeadY += (ptrPxY - gazeHeadY) * headK;
-      gazeNeckX += (ptrPxX - gazeNeckX) * neckK;
-      gazeNeckY += (ptrPxY - gazeNeckY) * neckK;
+    const anchor = getBaseHeadAnchor(activeTrack);
+    if (!gazeInit) {
+      headYaw = neckYaw = anchor.restYaw;
+      headPitch = neckPitch = anchor.restPitch;
+      headYawVel = headPitchVel = neckYawVel = neckPitchVel = 0;
+      gazeInit = true;
     }
+
+    const weightK = 1 - Math.exp(-dt * (ptrInside ? 4.2 : 1.8));
+    cursorWeight += ((ptrInside ? 1 : 0) - cursorWeight) * weightK;
+
+    let targetYaw = anchor.restYaw;
+    let targetPitch = anchor.restPitch;
+    if (ptrInit && cursorWeight > 0.001) {
+      const dx = ptrPxX - anchor.headX;
+      const dy = anchor.headY - ptrPxY;
+      // C-infinity asymptotic angular range (±73° yaw, ±38° pitch) with generous focal depth so
+      // crossing directly over the dragon's face never spikes angular velocity!
+      const rawYaw = 1.28 * Math.tanh(Math.atan2(dx, anchor.zFocus) / 1.28);
+      const rawPitch = 0.66 * Math.tanh(Math.atan2(dy, Math.hypot(dx, anchor.zFocus)) / 0.66);
+      targetYaw = lerp(anchor.restYaw, rawYaw, cursorWeight);
+      targetPitch = lerp(anchor.restPitch, rawPitch, cursorWeight);
+    }
+
+    // Critically-damped head + tightly-coupled cervical neck springs with smooth slew-rate caps
+    [headYaw, headYawVel] = stepSpring(headYaw, headYawVel, targetYaw, 5.4, dt, 3.2);
+    [headPitch, headPitchVel] = stepSpring(headPitch, headPitchVel, targetPitch, 5.4, dt, 2.4);
+    [neckYaw, neckYawVel] = stepSpring(neckYaw, neckYawVel, headYaw, 4.6, dt, 2.9);
+    [neckPitch, neckPitchVel] = stepSpring(neckPitch, neckPitchVel, headPitch, 4.6, dt, 2.2);
+
     pulseBoost = Math.max(0, pulseBoost - dt * 1.35);
     nodVel += (-nodPos * 42 - nodVel * 7.4) * dt;
     nodPos += nodVel * dt;
@@ -691,6 +735,10 @@ window.createContactDragons = function createContactDragons(section, initialMode
         swapAlpha = 0;
         activeTrack = targetTrack;
         measure();
+        const nextAnchor = getBaseHeadAnchor(activeTrack);
+        headYaw = neckYaw = nextAnchor.restYaw;
+        headPitch = neckPitch = nextAnchor.restPitch;
+        headYawVel = headPitchVel = neckYawVel = neckPitchVel = 0;
         swapState = 'in';
         pulseBoost = 0.72;
       }
@@ -762,30 +810,26 @@ window.createContactDragons = function createContactDragons(section, initialMode
   }
   window.addEventListener('resize', () => measure(), { passive: true });
 
-  // Pure smooth full-viewport cursor tracking while #contact is in view (zero button-hover reactions!)
+  // Pure smooth full-viewport cursor tracking while #contact is in view (zero boundary cliff, zero button-hover reactions!)
   if (finePointer) {
     window.addEventListener('pointermove', (e) => {
       if (!inView) return;
       const r = section.getBoundingClientRect();
       const rx = e.clientX - r.left;
       const ry = e.clientY - r.top;
-      if (ry >= -180 && ry <= r.height + 160 && rx >= -60 && rx <= r.width + 60) {
-        ptrPxX = clamp(rx, -40, Math.max(1, r.width) + 40);
-        ptrPxY = clamp(ry, -140, Math.max(1, r.height) + 120);
-        if (!ptrInit) {
-          gazeHeadX = gazeNeckX = ptrPxX;
-          gazeHeadY = gazeNeckY = ptrPxY;
-          ptrInit = true;
-        }
-        ptrInside = true;
-      } else {
-        ptrInside = false;
-      }
+      const wSafe = Math.max(1, r.width);
+      const hSafe = Math.max(1, r.height);
+      ptrPxX = clamp(rx, -wSafe * 0.4, wSafe * 1.4);
+      ptrPxY = clamp(ry, -hSafe * 0.6, hSafe * 1.6);
+      ptrInit = true;
+      ptrInside = true;
     }, { passive: true });
     document.addEventListener('mouseleave', () => {
       ptrInside = false;
     }, { passive: true });
   }
+
+  window.__contactDragonState = () => lastDebugSnapshot;
 
   return {
     setTrack(track) {
